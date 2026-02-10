@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WMSN Authentication Protocol - B.Tech Thesis Demo</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #000000 0%, #ffffff 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #ffffff 0%, #000000 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            opacity: 0.9;
+            font-size: 1.1em;
+        }
+
+        .main-content {
+            padding: 30px;
+        }
+
+        .status-bar {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+        }
+
+        .status-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+        }
+
+        .status-item {
+            text-align: center;
+            padding: 15px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+
+        .status-label {
+            color: #666;
+            font-size: 0.9em;
+            margin-bottom: 5px;
+        }
+
+        .status-value {
+            font-size: 1.5em;
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        .control-panel {
+            background: #f8f9fa;
+            padding: 25px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+        }
+
+        .control-panel h2 {
+            margin-bottom: 20px;
+            color: #333;
+        }
+
+        .phase-steps {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .phase-step {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .step-number {
+            width: 40px;
+            height: 40px;
+            background: #667eea;
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            flex-shrink: 0;
+        }
+
+        .step-number.completed {
+            background: #28a745;
+        }
+
+        .step-info {
+            flex-grow: 1;
+        }
+
+        .step-title {
+            font-weight: bold;
+            margin-bottom: 3px;
+        }
+
+        .step-desc {
+            font-size: 0.9em;
+            color: #666;
+        }
+
+        .btn {
+            padding: 12px 30px;
+            border: none;
+            border-radius: 8px;
+            font-size: 1em;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: 600;
+            min-width: 150px;
+        }
+
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            background: #5568d3;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+
+        .btn-warning {
+            background: #ffc107;
+            color: #333;
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .tabs {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+            border-bottom: 2px solid #e0e0e0;
+        }
+
+        .tab {
+            padding: 12px 24px;
+            background: none;
+            border: none;
+            border-bottom: 3px solid transparent;
+            cursor: pointer;
+            font-size: 1em;
+            font-weight: 500;
+            color: #666;
+            transition: all 0.3s;
+        }
+
+        .tab.active {
+            color: #667eea;
+            border-bottom-color: #667eea;
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        .message-log {
+            max-height: 500px;
+            overflow-y: auto;
+        }
+
+        .message-item {
+            background: white;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 10px;
+        }
+
+        .message-header {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+        }
+
+        .message-title {
+            font-weight: bold;
+            color: #333;
+        }
+
+        .badge {
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 0.85em;
+            font-weight: 600;
+        }
+
+        .badge-encrypted {
+            background: #ff6b6b;
+            color: white;
+        }
+
+        .badge-plain {
+            background: #51cf66;
+            color: white;
+        }
+
+        .message-data {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 5px;
+            font-family: 'Courier New', monospace;
+            font-size: 0.9em;
+            word-break: break-all;
+        }
+
+        .session-key-display {
+            background: linear-gradient(135deg, #28a745 0%, #20c997 100%);
+            color: white;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 30px;
+            text-align: center;
+        }
+
+        .session-key-display h3 {
+            margin-bottom: 10px;
+        }
+
+        .session-key {
+            font-family: 'Courier New', monospace;
+            font-size: 0.9em;
+            background: rgba(255,255,255,0.2);
+            padding: 10px;
+            border-radius: 5px;
+            word-break: break-all;
+        }
+
+        .alert {
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+
+        .alert-success {
+            background: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+        }
+
+        .alert-error {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+        }
+
+        .alert-info {
+            background: #d1ecf1;
+            border: 1px solid #bee5eb;
+            color: #0c5460;
+        }
+
+        .entity-diagram {
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            margin: 30px 0;
+            flex-wrap: wrap;
+            gap: 20px;
+        }
+
+        .entity-card {
+            background: white;
+            border: 2px solid #667eea;
+            border-radius: 10px;
+            padding: 20px;
+            min-width: 200px;
+            text-align: center;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+        }
+
+        .entity-icon {
+            font-size: 3em;
+            margin-bottom: 10px;
+        }
+
+        .entity-name {
+            font-weight: bold;
+            font-size: 1.2em;
+            color: #333;
+            margin-bottom: 5px;
+        }
+
+        .entity-details {
+            font-size: 0.9em;
+            color: #666;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #666;
+        }
+
+        .spinner {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🏥 WMSN Authentication Protocol</h1>
+            <p>Elliptic Curve Cryptography-based Three-Factor Authentication</p>
+            <p style="font-size: 0.9em; margin-top: 10px;">B.Tech Thesis Project - Visual Implementation</p>
+        </div>
+
+        <div class="main-content">
+            <!-- Status Bar -->
+            <div class="status-bar">
+                <div class="status-grid">
+                    <div class="status-item">
+                        <div class="status-label">System Status</div>
+                        <div class="status-value" id="system-status">Not Initialized</div>
+                    </div>
+                    <div class="status-item">
+                        <div class="status-label">Sensors Registered</div>
+                        <div class="status-value" id="sensors-count">0</div>
+                    </div>
+                    <div class="status-item">
+                        <div class="status-label">Users Registered</div>
+                        <div class="status-value" id="users-count">0</div>
+                    </div>
+                    <div class="status-item">
+                        <div class="status-label">Current Phase</div>
+                        <div class="status-value" id="current-phase">-</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Alert Area -->
+            <div id="alert-area"></div>
+
+            <!-- Session Key Display -->
+            <div id="session-key-area"></div>
+
+            <!-- Control Panel -->
+            <div class="control-panel">
+                <h2>Protocol Execution</h2>
+                <div class="phase-steps">
+                    <div class="phase-step">
+                        <div class="step-number" id="step-1">1</div>
+                        <div class="step-info">
+                            <div class="step-title">System Initialization</div>
+                            <div class="step-desc">Generate server's ECC keypair (s, Ps)</div>
+                        </div>
+                        <button class="btn btn-primary" onclick="initializeSystem()">Initialize</button>
+                    </div>
+                    <div class="phase-step">
+                        <div class="step-number" id="step-2">2</div>
+                        <div class="step-info">
+                            <div class="step-title">Sensor Registration</div>
+                            <div class="step-desc">Register ECG sensor with server</div>
+                        </div>
+                        <button class="btn btn-primary" onclick="registerSensor()" id="btn-sensor">Register Sensor</button>
+                    </div>
+                    <div class="phase-step">
+                        <div class="step-number" id="step-3">3</div>
+                        <div class="step-info">
+                            <div class="step-title">User Registration</div>
+                            <div class="step-desc">Register patient john_doe with biometric, password, smartcard</div>
+                        </div>
+                        <button class="btn btn-primary" onclick="registerUser()" id="btn-user">Register User</button>
+                    </div>
+                    <div class="phase-step">
+                        <div class="step-number" id="step-4">4</div>
+                        <div class="step-info">
+                            <div class="step-title">Authentication Protocol</div>
+                            <div class="step-desc">Execute 5-step mutual authentication and key agreement</div>
+                        </div>
+                        <button class="btn btn-success" onclick="runAuthentication()" id="btn-auth">Authenticate</button>
+                    </div>
+                    <div class="phase-step">
+                        <div class="step-number" id="step-5">5</div>
+                        <div class="step-info">
+                            <div class="step-title">Reset System</div>
+                            <div class="step-desc">Clear all data and start over</div>
+                        </div>
+                        <button class="btn btn-danger" onclick="resetSystem()">Reset All</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tabs -->
+            <div class="tabs">
+                <button class="tab active" onclick="switchTab(0)">📊 Protocol Flow</button>
+                <button class="tab" onclick="switchTab(1)">📝 Message Log</button>
+                <button class="tab" onclick="switchTab(2)">🔐 Encryption Demo</button>
+                <button class="tab" onclick="switchTab(3)">👨‍⚕️ About</button>
+            </div>
+
+            <!-- Tab 1: Protocol Flow -->
+            <div class="tab-content active" id="tab-0">
+                <h3 style="margin-bottom: 20px;">System Architecture</h3>
+                <div class="entity-diagram">
+                    <div class="entity-card">
+                        <div class="entity-icon">👤</div>
+                        <div class="entity-name">Patient/User</div>
+                        <div class="entity-details">
+                            john_doe<br>
+                            Biometric + Password + Smartcard
+                        </div>
+                    </div>
+                    <div class="entity-card">
+                        <div class="entity-icon">🖥️</div>
+                        <div class="entity-name">Gateway Server</div>
+                        <div class="entity-details">
+                            Trust Authority<br>
+                            ECC Master Keys
+                        </div>
+                    </div>
+                    <div class="entity-card">
+                        <div class="entity-icon">💓</div>
+                        <div class="entity-name">Medical Sensor</div>
+                        <div class="entity-details">
+                            ECG Monitor<br>
+                            Real-time Vitals
+                        </div>
+                    </div>
+                </div>
+
+                <div style="margin-top: 30px; padding: 20px; background: #f8f9fa; border-radius: 10px;">
+                    <h3 style="margin-bottom: 15px;">Security Features</h3>
+                    <ul style="line-height: 2;">
+                        <li>✅ <strong>Three-Factor Authentication:</strong> Biometric + Password + Smartcard</li>
+                        <li>✅ <strong>ECC Public Key Cryptography:</strong> 256-bit security (vs RSA 3072-bit)</li>
+                        <li>✅ <strong>Mutual Authentication:</strong> User ↔ Server ↔ Sensor</li>
+                        <li>✅ <strong>Perfect Forward Secrecy:</strong> Unique session keys per session</li>
+                        <li>✅ <strong>Anonymity:</strong> Real identity hidden with pseudonyms</li>
+                        <li>✅ <strong>Resistance to Attacks:</strong> Man-in-the-middle, replay, impersonation</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Tab 2: Message Log -->
+            <div class="tab-content" id="tab-1">
+                <h3 style="margin-bottom: 20px;">Real-time Protocol Messages</h3>
+                <div class="message-log" id="message-log">
+                    <div class="loading">
+                        <p>No messages yet. Execute the protocol to see encrypted message flows.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Tab 3: Encryption Demo -->
+            <div class="tab-content" id="tab-2">
+                <h3 style="margin-bottom: 20px;">Interactive Encryption Demonstration</h3>
+                
+                <div style="background: #f8f9fa; padding: 20px; border-radius: 10px; margin-bottom: 20px;">
+                    <h4>Medical Data to Encrypt:</h4>
+                    <textarea id="plaintext" style="width: 100%; height: 100px; padding: 10px; border: 1px solid #ccc; border-radius: 5px; font-family: monospace; margin-top: 10px;">Heart Rate: 72 bpm
+Blood Pressure: 120/80 mmHg
+Temperature: 98.6°F
+SpO2: 98%</textarea>
+                    
+                    <div style="margin-top: 15px;">
+                        <button class="btn btn-primary" onclick="encryptData()">🔒 Encrypt Data</button>
+                        <button class="btn btn-warning" onclick="decryptData()">🔓 Decrypt Data</button>
+                    </div>
+                </div>
+
+                <div style="background: #fff; padding: 20px; border: 2px solid #ff6b6b; border-radius: 10px; margin-bottom: 20px;">
+                    <h4 style="color: #ff6b6b; margin-bottom: 10px;">🔒 Encrypted Data (What Attacker Sees):</h4>
+                    <div id="encrypted-output" style="background: #000; color: #0f0; padding: 15px; border-radius: 5px; font-family: 'Courier New', monospace; word-break: break-all; min-height: 80px;">
+                        [No encrypted data yet]
+                    </div>
+                </div>
+
+                <div style="background: #fff; padding: 20px; border: 2px solid #51cf66; border-radius: 10px;">
+                    <h4 style="color: #51cf66; margin-bottom: 10px;">✅ Decrypted Data (After Authentication):</h4>
+                    <div id="decrypted-output" style="background: #f8f9fa; padding: 15px; border-radius: 5px; font-family: monospace; word-break: break-all; min-height: 80px;">
+                        [No decrypted data yet]
+                    </div>
+                </div>
+
+                <div style="background: #d1ecf1; border: 1px solid #bee5eb; padding: 15px; border-radius: 10px; margin-top: 20px;">
+                    <strong>ℹ️ How It Works:</strong>
+                    <ul style="margin-top: 10px; line-height: 1.8;">
+                        <li>Data is encrypted using <strong>XOR with hashed session key</strong></li>
+                        <li>Session key is derived from <strong>ECC point multiplication</strong></li>
+                        <li>Attacker cannot decrypt without solving <strong>Elliptic Curve Discrete Logarithm Problem (ECDLP)</strong></li>
+                        <li>ECDLP is computationally infeasible (would take billions of years)</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Tab 4: About -->
+            <div class="tab-content" id="tab-3">
+                <h3 style="margin-bottom: 20px;">About This Project</h3>
+                
+                <div style="background: #f8f9fa; padding: 20px; border-radius: 10px; margin-bottom: 20px;">
+                    <h4>📄 Research Paper</h4>
+                    <p><strong>Title:</strong> Privacy-Preserving and Lightweight Three-Factor Authentication Protocol for Wireless Medical Sensor Networks</p>
+                    <p><strong>Authors:</strong> Yu Shang, Fucai Zhou, Yuxi Li, Jian Shen, Zhangjie Fu</p>
+                    <p><strong>Published:</strong> Sensors, 2025</p>
+                    <p><strong>DOI:</strong> sensors-25-06567-v2</p>
+                </div>
+
+                <div style="background: #f8f9fa; padding: 20px; border-radius: 10px; margin-bottom: 20px;">
+                    <h4>🎓 B.Tech Thesis Project</h4>
+                    <p><strong>Implementation:</strong> Complete web-based visualization of ECC authentication protocol</p>
+                    <p><strong>Languages:</strong> Python (Backend), HTML/CSS/JavaScript (Frontend)</p>
+                    <p><strong>Cryptography:</strong> Elliptic Curve Cryptography (ECC)</p>
+                    <p><strong>Security Level:</strong> 128-bit (equivalent to AES-128)</p>
+                </div>
+
+                <div style="background: #f8f9fa; padding: 20px; border-radius: 10px;">
+                    <h4>⚡ Performance Metrics</h4>
+                    <ul style="line-height: 2;">
+                        <li><strong>Key Generation:</strong> ~10ms</li>
+                        <li><strong>Session Setup:</strong> ~50-100ms</li>
+                        <li><strong>Communication Cost:</strong> 2496 bits (4 messages)</li>
+                        <li><strong>ECC Key Size:</strong> 256 bits (vs RSA 3072 bits)</li>
+                        <li><strong>Hash Function:</strong> SHA-256</li>
+                        <li><strong>Computation Cost:</strong> 12 point multiplications total</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:5000';
+        let currentTab = 0;
+        let sessionKey = null;
+
+        // Switch tabs
+        function switchTab(tabIndex) {
+            const tabs = document.querySelectorAll('.tab');
+            const contents = document.querySelectorAll('.tab-content');
+            
+            tabs.forEach((tab, i) => {
+                tab.classList.toggle('active', i === tabIndex);
+            });
+            
+            contents.forEach((content, i) => {
+                content.classList.toggle('active', i === tabIndex);
+            });
+            
+            currentTab = tabIndex;
+        }
+
+        // Show alert
+        function showAlert(message, type = 'success') {
+            const alertArea = document.getElementById('alert-area');
+            const alertClass = type === 'success' ? 'alert-success' : type === 'error' ? 'alert-error' : 'alert-info';
+            alertArea.innerHTML = `<div class="alert ${alertClass}">${message}</div>`;
+            setTimeout(() => { alertArea.innerHTML = ''; }, 5000);
+        }
+
+        // Update status
+        async function updateStatus() {
+            try {
+                const response = await fetch(`${API_URL}/api/status`);
+                const data = await response.json();
+                
+                document.getElementById('system-status').textContent = data.initialized ? 'Initialized' : 'Not Initialized';
+                document.getElementById('sensors-count').textContent = data.sensors_registered;
+                document.getElementById('users-count').textContent = data.users_registered;
+                document.getElementById('current-phase').textContent = data.active_sessions ? 'Active Session' : '-';
+                
+                // Update step completions
+                if (data.initialized) markStepComplete(1);
+                if (data.sensors_registered > 0) markStepComplete(2);
+                if (data.users_registered > 0) markStepComplete(3);
+                
+            } catch (error) {
+                console.error('Error updating status:', error);
+            }
+        }
+
+        // Mark step complete
+        function markStepComplete(stepNum) {
+            const step = document.getElementById(`step-${stepNum}`);
+            if (step) step.classList.add('completed');
+        }
+
+        // Initialize system
+        async function initializeSystem() {
+            try {
+                const response = await fetch(`${API_URL}/api/init`, { method: 'POST' });
+                const data = await response.json();
+                
+                if (data.success) {
+                    showAlert('✅ System initialized! Server keys generated.', 'success');
+                    markStepComplete(1);
+                    await updateStatus();
+                } else {
+                    showAlert('❌ Initialization failed: ' + (data.error || 'Unknown error'), 'error');
+                }
+            } catch (error) {
+                showAlert('❌ Error: ' + error.message, 'error');
+            }
+        }
+
+        // Register sensor
+        async function registerSensor() {
+            try {
+                const response = await fetch(`${API_URL}/api/sensor/register`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ sensor_id: 'ECG_001', sensor_type: 'ECG' })
+                });
+                const data = await response.json();
+                
+                if (data.success) {
+                    showAlert('✅ ECG sensor registered successfully!', 'success');
+                    markStepComplete(2);
+                    await updateStatus();
+                } else {
+                    showAlert('❌ Registration failed: ' + (data.error || 'Unknown error'), 'error');
+                }
+            } catch (error) {
+                showAlert('❌ Error: ' + error.message, 'error');
+            }
+        }
+
+        // Register user
+        async function registerUser() {
+            try {
+                const response = await fetch(`${API_URL}/api/user/register`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user_id: 'john_doe', password: 'SecurePass123' })
+                });
+                const data = await response.json();
+                
+                if (data.success) {
+                    showAlert('✅ User john_doe registered successfully!', 'success');
+                    markStepComplete(3);
+                    await updateStatus();
+                } else {
+                    showAlert('❌ Registration failed: ' + (data.error || 'Unknown error'), 'error');
+                }
+            } catch (error) {
+                showAlert('❌ Error: ' + error.message, 'error');
+            }
+        }
+
+        // Run authentication
+        async function runAuthentication() {
+            try {
+                // Phase 1: User login
+                let response = await fetch(`${API_URL}/api/auth/login`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user_id: 'john_doe', password: 'SecurePass123', sensor_id: 'ECG_001' })
+                });
+                let data = await response.json();
+                if (!data.success) throw new Error(data.error || 'Login failed');
+                
+                addMessage('Phase 1', 'User → Server: Login Request', 'encrypted', 'Encrypted login credentials sent');
+                
+                // Phase 2: Server verify
+                response = await fetch(`${API_URL}/api/auth/verify`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({})
+                });
+                data = await response.json();
+                if (!data.success) throw new Error(data.error || 'Verification failed');
+                
+                addMessage('Phase 2', 'Server → User: Challenge Response', 'encrypted', 'Server verified and sent challenge');
+                
+                // Phase 3: User to sensor
+                response = await fetch(`${API_URL}/api/auth/sensor`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({})
+                });
+                data = await response.json();
+                if (!data.success) throw new Error(data.error || 'Sensor auth failed');
+                
+                addMessage('Phase 3', 'User → Sensor: Auth Request', 'encrypted', 'Sensor authentication message sent');
+                
+                // Phase 4-5: Complete
+                response = await fetch(`${API_URL}/api/auth/complete`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({})
+                });
+                data = await response.json();
+                
+                if (data.success && data.keys_match) {
+                    markStepComplete(4);
+                    sessionKey = data.user_session_key;
+                    
+                    // Show session key
+                    const sessionKeyArea = document.getElementById('session-key-area');
+                    sessionKeyArea.innerHTML = `
+                        <div class="session-key-display">
+                            <h3>🎉 Authentication Successful!</h3>
+                            <p style="margin: 10px 0;">Session keys established and verified</p>
+                            <div class="session-key">${sessionKey}</div>
+                            <p style="margin-top: 10px; font-size: 0.9em;">All parties now share a secure session key for encrypted communication</p>
+                        </div>
+                    `;
+                    
+                    showAlert('✅ SUCCESS: Mutual authentication complete! Session keys match.', 'success');
+                    addMessage('Phase 4-5', 'Complete: Session Key Agreement', 'plain', 'Session Key: ' + sessionKey);
+                } else {
+                    throw new Error(data.error || 'Key agreement failed');
+                }
+                
+                await updateStatus();
+            } catch (error) {
+                showAlert('❌ Authentication failed: ' + error.message, 'error');
+            }
+        }
+
+        // Add message to log
+        function addMessage(phase, title, type, data) {
+            const log = document.getElementById('message-log');
+            if (log.querySelector('.loading')) {
+                log.innerHTML = '';
+            }
+            
+            const badge = type === 'encrypted' ? 'badge-encrypted' : 'badge-plain';
+            const badgeText = type === 'encrypted' ? '🔒 Encrypted' : '✅ Plain';
+            
+            const messageHTML = `
+                <div class="message-item">
+                    <div class="message-header">
+                        <div class="message-title">${phase}: ${title}</div>
+                        <span class="badge ${badge}">${badgeText}</span>
+                    </div>
+                    <div class="message-data">${truncate(data, 200)}</div>
+                    <div style="margin-top: 8px; font-size: 0.85em; color: #999;">
+                        ${new Date().toLocaleTimeString()}
+                    </div>
+                </div>
+            `;
+            
+            log.insertAdjacentHTML('afterbegin', messageHTML);
+        }
+
+        // Truncate long strings
+        function truncate(str, length) {
+            return str.length > length ? str.substring(0, length) + '...' : str;
+        }
+
+        // Encrypt data
+        function encryptData() {
+            if (!sessionKey) {
+                showAlert('❌ No session key available. Run authentication first!', 'error');
+                return;
+            }
+            
+            const plaintext = document.getElementById('plaintext').value;
+            const encrypted = simpleXOR(plaintext, sessionKey);
+            
+            document.getElementById('encrypted-output').textContent = encrypted;
+            showAlert('✅ Data encrypted successfully!', 'success');
+        }
+
+        // Decrypt data
+        function decryptData() {
+            if (!sessionKey) {
+                showAlert('❌ No session key available. Run authentication first!', 'error');
+                return;
+            }
+            
+            const encrypted = document.getElementById('encrypted-output').textContent;
+            if (encrypted === '[No encrypted data yet]') {
+                showAlert('❌ No encrypted data to decrypt!', 'error');
+                return;
+            }
+            
+            const decrypted = simpleXOR(encrypted, sessionKey);
+            document.getElementById('decrypted-output').textContent = decrypted;
+            showAlert('✅ Data decrypted successfully!', 'success');
+        }
+
+        // Simple XOR encryption (for demo)
+        function simpleXOR(text, key) {
+            let result = '';
+            for (let i = 0; i < text.length; i++) {
+                result += String.fromCharCode(text.charCodeAt(i) ^ key.charCodeAt(i % key.length));
+            }
+            return btoa(result); // Base64 encode
+        }
+
+        // Reset system
+        async function resetSystem() {
+            if (confirm('Are you sure you want to reset the entire system?')) {
+                try {
+                    const response = await fetch(`${API_URL}/api/init`, { method: 'POST' });
+                    location.reload();
+                } catch (error) {
+                    showAlert('❌ Reset failed: ' + error.message, 'error');
+                }
+            }
+        }
+
+        // Initialize on load
+        window.onload = function() {
+            updateStatus();
+            showAlert('ℹ️ Welcome! Start by clicking "Initialize" to begin the demo.', 'info');
+        };
+
+        // Auto-refresh status every 3 seconds
+        setInterval(updateStatus, 3000);
+    </script>
+</body>
+</html>

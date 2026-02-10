@@ -1,0 +1,42 @@
+============================= test session starts =============================
+platform win32 -- Python 3.10.11, pytest-7.4.3, pluggy-1.6.0 -- C:\Users\eeswa\AppData\Local\Programs\Python\Python310\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\eeswa\eswar\btp\btp
+plugins: anyio-3.7.1, langsmith-0.5.0, asyncio-0.23.3, cov-4.1.0
+asyncio: mode=strict
+collecting ... collected 5 items
+
+tests/test_security_smoke.py::SecuritySmokeTests::test_auth_bypass_blocked PASSED [ 20%]
+tests/test_security_smoke.py::SecuritySmokeTests::test_csrf_required_on_state_change PASSED [ 40%]
+tests/test_security_smoke.py::SecuritySmokeTests::test_ids_escalates_on_decryption_failures PASSED [ 60%]
+tests/test_security_smoke.py::SecuritySmokeTests::test_recovery_token_one_time_use PASSED [ 80%]
+tests/test_security_smoke.py::SecuritySmokeTests::test_replay_cache_blocks_duplicates FAILED [100%]
+
+================================== FAILURES ===================================
+___________ SecuritySmokeTests.test_replay_cache_blocks_duplicates ____________
+
+self = <test_security_smoke.SecuritySmokeTests testMethod=test_replay_cache_blocks_duplicates>
+
+    def test_replay_cache_blocks_duplicates(self):
+        ok1 = app_module.cache_replay_nonce("alice", "nonce-1", ttl_seconds=120)
+        ok2 = app_module.cache_replay_nonce("alice", "nonce-1", ttl_seconds=120)
+>       self.assertTrue(ok1)
+E       AssertionError: False is not true
+
+tests\test_security_smoke.py:61: AssertionError
+============================== warnings summary ===============================
+..\..\..\AppData\Local\Programs\Python\Python310\lib\site-packages\engineio\async_drivers\eventlet.py:3
+  C:\Users\eeswa\AppData\Local\Programs\Python\Python310\lib\site-packages\engineio\async_drivers\eventlet.py:3: DeprecationWarning: 
+  Eventlet is deprecated. It is currently being maintained in bugfix mode, and
+  we strongly recommend against using it for new projects.
+  
+  If you are already using Eventlet, we recommend migrating to a different
+  framework.  For more detail see
+  https://eventlet.readthedocs.io/en/latest/asyncio/migration.html
+  
+    from eventlet.green.threading import Event
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ===========================
+FAILED tests/test_security_smoke.py::SecuritySmokeTests::test_replay_cache_blocks_duplicates
+=================== 1 failed, 4 passed, 1 warning in 1.08s ====================

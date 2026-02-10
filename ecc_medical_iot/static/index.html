@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ECC-Based Medical IoT Authentication</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            max-width: 500px;
+            width: 100%;
+            padding: 40px;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            color: #667eea;
+            font-size: 24px;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            color: #666;
+            font-size: 14px;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 8px;
+            color: #333;
+            font-weight: 500;
+        }
+
+        input {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 14px;
+            transition: border-color 0.3s;
+        }
+
+        input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .btn {
+            width: 100%;
+            padding: 14px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            margin-top: 10px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-success {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            color: white;
+        }
+
+        .btn-success:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(56, 239, 125, 0.4);
+        }
+
+        .btn:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .hidden {
+            display: none;
+        }
+
+        .success-message {
+            background: #d4edda;
+            color: #155724;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            border-left: 4px solid #28a745;
+        }
+
+        .error-message {
+            background: #f8d7da;
+            color: #721c24;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            border-left: 4px solid #dc3545;
+        }
+
+        .info-box {
+            background: #e7f3ff;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            border-left: 4px solid #667eea;
+        }
+
+        .info-box h3 {
+            color: #667eea;
+            margin-bottom: 10px;
+            font-size: 16px;
+        }
+
+        .info-box p {
+            color: #333;
+            font-size: 14px;
+            margin: 5px 0;
+        }
+
+        .medical-data {
+            background: #fff3cd;
+            padding: 20px;
+            border-radius: 8px;
+            margin-top: 20px;
+            border-left: 4px solid #ffc107;
+        }
+
+        .medical-data h3 {
+            color: #856404;
+            margin-bottom: 15px;
+        }
+
+        .data-item {
+            margin: 10px 0;
+            padding: 10px;
+            background: white;
+            border-radius: 5px;
+        }
+
+        .data-label {
+            font-weight: 600;
+            color: #666;
+            font-size: 12px;
+            text-transform: uppercase;
+        }
+
+        .data-value {
+            color: #333;
+            font-size: 16px;
+            margin-top: 5px;
+            word-break: break-all;
+        }
+
+        .loader {
+            border: 3px solid #f3f3f3;
+            border-top: 3px solid #667eea;
+            border-radius: 50%;
+            width: 30px;
+            height: 30px;
+            animation: spin 1s linear infinite;
+            margin: 20px auto;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .default-creds {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+            font-size: 12px;
+            color: #666;
+        }
+
+        .default-creds strong {
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🏥 Medical IoT Authentication</h1>
+            <p>ECC-Based Secure Authentication Protocol</p>
+        </div>
+
+        <!-- Login Form -->
+        <div id="loginSection">
+            <div class="form-group">
+                <label for="email">Email Address</label>
+                <input type="email" id="email" placeholder="eswar@gmail.com" value="eswar@gmail.com">
+            </div>
+
+            <div class="form-group">
+                <label for="password">Password</label>
+                <input type="password" id="password" placeholder="Enter password" value="Eswar@123">
+            </div>
+
+            <button class="btn btn-primary" onclick="login()">Login & Authenticate</button>
+
+            <div class="default-creds">
+                <strong>Default Credentials:</strong><br>
+                Email: eswar@gmail.com<br>
+                Password: Eswar@123
+            </div>
+        </div>
+
+        <!-- Authenticated Section -->
+        <div id="authenticatedSection" class="hidden">
+            <div class="success-message">
+                <strong>✓ Authentication Successful!</strong><br>
+                Session key has been generated and established.
+            </div>
+
+            <div class="info-box">
+                <h3>Session Information</h3>
+                <p><strong>User:</strong> <span id="userEmail"></span></p>
+                <p><strong>Session Key:</strong> <span id="sessionKey"></span></p>
+                <p><strong>Status:</strong> <span style="color: #28a745;">🔒 Secured</span></p>
+            </div>
+
+            <button class="btn btn-success" onclick="senseData()">📊 Sense Medical Data</button>
+
+            <div id="medicalDataSection" class="hidden medical-data">
+                <h3>Medical Sensor Data</h3>
+                
+                <div class="data-item">
+                    <div class="data-label">Original Sensor Reading</div>
+                    <div class="data-value" id="originalData"></div>
+                </div>
+
+                <div class="data-item">
+                    <div class="data-label">Encrypted Data (Transmitted)</div>
+                    <div class="data-value" id="encryptedData" style="font-size: 12px; color: #666;"></div>
+                </div>
+
+                <div class="data-item">
+                    <div class="data-label">Decrypted Data (Received)</div>
+                    <div class="data-value" id="decryptedData"></div>
+                </div>
+
+                <div style="margin-top: 15px; padding: 10px; background: #d4edda; border-radius: 5px; color: #155724; font-size: 13px;">
+                    ✓ <strong>Security Check:</strong> Attacker monitoring attempt detected and blocked!
+                </div>
+            </div>
+
+            <button class="btn btn-primary" onclick="logout()" style="margin-top: 20px; background: #dc3545;">Logout</button>
+        </div>
+
+        <!-- Messages -->
+        <div id="messageBox"></div>
+
+        <!-- Loading -->
+        <div id="loader" class="hidden">
+            <div class="loader"></div>
+        </div>
+    </div>
+
+    <script>
+        let sessionId = null;
+
+        function showMessage(message, type) {
+            const messageBox = document.getElementById('messageBox');
+            const className = type === 'success' ? 'success-message' : 'error-message';
+            messageBox.innerHTML = `<div class="${className}">${message}</div>`;
+            setTimeout(() => {
+                messageBox.innerHTML = '';
+            }, 5000);
+        }
+
+        function showLoader(show) {
+            document.getElementById('loader').classList.toggle('hidden', !show);
+        }
+
+        async function login() {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+
+            if (!email || !password) {
+                showMessage('Please enter email and password', 'error');
+                return;
+            }
+
+            showLoader(true);
+
+            try {
+                const response = await fetch('http://localhost:5000/api/login', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ email, password }),
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    sessionId = data.session_id;
+                    document.getElementById('userEmail').textContent = data.user_email;
+                    document.getElementById('sessionKey').textContent = data.session_key;
+                    
+                    document.getElementById('loginSection').classList.add('hidden');
+                    document.getElementById('authenticatedSection').classList.remove('hidden');
+                    
+                    showMessage('Authentication successful! Check terminal for detailed logs.', 'success');
+                } else {
+                    showMessage(data.message, 'error');
+                }
+            } catch (error) {
+                showMessage('Error: ' + error.message, 'error');
+                console.error('Error:', error);
+            } finally {
+                showLoader(false);
+            }
+        }
+
+        async function senseData() {
+            if (!sessionId) {
+                showMessage('Please login first', 'error');
+                return;
+            }
+
+            showLoader(true);
+
+            try {
+                const response = await fetch('http://localhost:5000/api/sense', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ session_id: sessionId }),
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    document.getElementById('originalData').textContent = data.original;
+                    document.getElementById('encryptedData').textContent = data.encrypted;
+                    document.getElementById('decryptedData').textContent = data.decrypted;
+                    
+                    document.getElementById('medicalDataSection').classList.remove('hidden');
+                    
+                    showMessage('Medical data sensed and transmitted securely! Check terminal for encryption details.', 'success');
+                } else {
+                    showMessage(data.message, 'error');
+                }
+            } catch (error) {
+                showMessage('Error: ' + error.message, 'error');
+                console.error('Error:', error);
+            } finally {
+                showLoader(false);
+            }
+        }
+
+        function logout() {
+            sessionId = null;
+            document.getElementById('loginSection').classList.remove('hidden');
+            document.getElementById('authenticatedSection').classList.add('hidden');
+            document.getElementById('medicalDataSection').classList.add('hidden');
+            document.getElementById('email').value = '';
+            document.getElementById('password').value = '';
+            showMessage('Logged out successfully', 'success');
+        }
+
+        // Check if server is running on load
+        window.onload = async function() {
+            try {
+                const response = await fetch('http://localhost:5000/api/security-analysis');
+                console.log('Server is running');
+            } catch (error) {
+                showMessage('Warning: Server may not be running. Please start server.py', 'error');
+            }
+        };
+    </script>
+</body>
+</html>

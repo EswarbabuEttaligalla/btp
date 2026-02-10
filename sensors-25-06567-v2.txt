@@ -1,0 +1,1296 @@
+
+--- Page 1 ---
+Academic Editor: Jiankun Hu
+Received: 12 September 2025
+Revised: 12 October 2025
+Accepted: 21 October 2025
+Published: 24 October 2025
+Citation: Shang, Y.; Chen, J.; Wang, S.;
+Zhang, Y.; Ma, K. A Secure and
+Lightweight ECC-Based
+Authentication Protocol for Wireless
+Medical Sensors Networks. Sensors
+2025 ,25, 6567. https://doi.org/
+10.3390/s25216567
+Copyright: © 2025 by the authors.
+Licensee MDPI, Basel, Switzerland.
+This article is an open access article
+distributed under the terms and
+conditions of the Creative Commons
+Attribution (CC BY) license
+(https://creativecommons.org/
+licenses/by/4.0/).
+Article
+A Secure and Lightweight ECC-Based Authentication Protocol
+for Wireless Medical Sensors Networks
+Yu Shang
+ , Junhua Chen, Shenjin Wang, Ya Zhang and Kaixuan Ma *
+School of Mathematics and Computer Science, Yunnan Minzu University, Kunming 650504, China;
+thornbirds@ymu.edu.cn (Y.S.); 041229@ymu.edu.cn (J.C.); 23213038150004@ymu.edu.cn (S.W.);
+22213037550006@ymu.edu.cn (Y.Z.)
+*Correspondence: derri@ymu.edu.cn
+Abstract
+Wireless Medical Sensor Networks (WMSNs) collect and transmit patients’ physiological
+data in real time through various sensors, playing an increasingly important role in intelli-
+gent healthcare. Authentication protocols in WMSNs ensure that users can securely access
+real-time data from sensor nodes. Although many researchers have proposed authenti-
+cation schemes to resist common attacks, insufficient attention has been paid to insider
+attacks and ephemeral secret leakage (ESL) attacks. Moreover, existing adversary models
+still have limitations in accurately characterizing an attacker’s capabilities. To address
+these issues, this paper extends the traditional adversary model to better reflect practical
+deployment scenarios, assuming a semi-trusted server and allowing adversaries to obtain
+users’ temporary secrets. Based on this enhanced model, we design an efficient ECC-based
+authentication and key agreement protocol that ensures the confidentiality of users’ pass-
+words, biometric data, and long-term private keys during the registration phase, thereby
+mitigating insider threats. The proposed protocol combines anonymous authentication and
+elliptic curve cryptography (ECC) key exchange to satisfy security requirements. Perfor-
+mance analysis demonstrates that the proposed protocol achieves lower computational
+and communication costs compared with existing schemes. Furthermore, the protocol’s
+security is formally proven under the Random Oracle (ROR) model and verified using
+the ProVerif tool, confirming its security and reliability. Therefore, the proposed protocol
+can be effectively applied to secure data transmission and user authentication in wireless
+medical sensor networks and other IoT environments.
+Keywords: authentication and key agreement (AKA); insider privilege attacks; ESL attack;
+ECC; WMSNs
+1. Introduction
+With the advancement of technologies such as wireless communication, low-power
+integrated circuits, and sensors, WMSNs are driving the medical system toward greater
+intelligence and real-time responsiveness. An increasing number of smart devices are
+being integrated into WMSNs to improve the efficiency and accuracy of disease diagnosis,
+treatment response, vital sign monitoring, and health management [ 1]. The proposed
+system model is illustrated in Figure 1. It mainly consists of three types of entities—users
+Ui, medical sensors MS jand servers Svr k—where 1<i<r,1<j<sand 1<k<t,
+with r≫sand t≫s. Here, r,s, and tdenote the numbers of users, servers, and medical
+sensors, respectively. Each remote user Uican securely access medical services and sensor
+Sensors 2025 ,25, 6567 https://doi.org/10.3390/s25216567
+
+--- Page 2 ---
+Sensors 2025 ,25, 6567 2 of 26
+data through one or more servers Svr k, which may represent hospital gateways or cloud-
+based healthcare platforms. Each server is responsible for system initialization and key
+management within its own domain. In large-scale medical systems, multiple servers
+can coexist, with each server managing a specific group of users and medical devices.
+All servers are considered semi-trusted entities that honestly execute the protocol but
+may attempt to infer private information. Each medical sensor MS jbelongs to only one
+subsystem managed by a specific server and is responsible for collecting physiological data
+(e.g., heart rate, blood glucose, and blood oxygen) [ 2] and securely transmitting them to the
+corresponding server [3].
+Figure 1. System model of WMSNs.
+In WMSNs, besides security concerns, many practical challenges must be addressed
+to ensure reliable operation. These include signal interference, limited power supply,
+narrow bandwidth, low storage and computational capability, high data redundancy, and
+adverse environmental conditions that may affect sensing accuracy and communication
+quality. Such issues have been widely discussed in recent studies on wireless and medical
+sensor networks [ 4,5]. Therefore, any practical WMSNs protocol should not only provide
+strong security protection but also consider these physical and environmental constraints
+to maintain reliability and scalability in real deployments.
+However, the openness of public communication channels allows unauthorized at-
+tackers to intercept, tamper with, or even forge the transmitted data [ 6]. For example, an
+attacker could manipulate the frequency settings of a pacemaker or alter the insulin dosage
+delivered by a pump, thereby posing a serious threat to the patient’s life [ 7,8]. Therefore,
+ensuring the secure transmission of medical information not only relies on data encryption,
+but also requires authentication protocols to verify the identities of communicating parties
+and to maintain data integrity. Authentication protocols ensure the security of the data
+transmission process by preventing unauthorized access and modification, thereby pro-
+tecting both parties in the communication and preserving the confidentiality of sensitive
+medical data. In addition, the privacy protection of image and physiological data is also a
+key security challenge in WMSNs. Recent research [ 9,10] has explored privacy-preserving
+techniques from the perspective of image compression and anti-forensics. These studies
+complement the proposed ECC-based three-factor authentication protocol by addressing
+the confidentiality and imperceptibility of medical image transmission. In future work,
+integrating such image-level privacy mechanisms could further strengthen the overall
+security framework of WMSNs.
+Many researchers have proposed various authentication protocols for WMSNs [ 11,12].
+Numerous security threats (such as offline dictionary guessing and node capture attacks)
+
+--- Page 3 ---
+Sensors 2025 ,25, 6567 3 of 26
+and design challenges (such as the trade-off between security and performance) have
+been revealed. However, only a few studies have paid attention to insider privileged
+attacks and ESL attacks. In WMSNs, the server plays a vital role. It is not only responsible
+for verifying identities but also for protecting the security of communication content.
+However, existing protocols generally treat the server as a fully trusted node, which is
+not always the case in real-world situations. Although some protocols [ 13,14] enhance
+password protection by combining user passwords, biometric information, and random
+numbers, they still generate the terminal device’s long-term private key on the server
+side, thereby neglecting the security risks introduced by the semi-trusted server. Other
+schemes [ 15,16] adopt the method of generating long-term keys independently at the user
+and device sides to enhance key privacy, but in the registration phase, the server still
+holds critical information. As a result, internal personnel of the server can combine this
+information with the data on the public channel to launch impersonation attacks. Some
+studies [ 17,18] focus on the ability of the protocol to resist known security threats (such as
+synchronization attacks, replay attacks, and offline dictionary guessing attacks), but they
+fail to prevent server insiders from deriving the session key using registration information.
+In addition, the ESL attack is also a long-overlooked but potentially severe threat in WMSN
+environments. The fundamental reason for this vulnerability lies in the fact that many ECC-
+based authentication protocols, in order to reduce resource consumption, generally adopt
+lightweight key agreement designs centered on temporary random numbers. Although this
+improves protocol efficiency, it significantly reduces its security in the case of ephemeral
+secret leakage. For example, in schemes [ 19,20], the generation of the session key mainly
+depends on temporary random numbers and public parameters (such as elliptic curve
+points GorP, as well as intermediate variables transmitted through the public channel),
+which allows an attacker to easily derive the session key once the ephemeral secret is
+obtained. In summary, insider attacks and ESL attacks are two important issues that have
+not been sufficiently emphasized in existing research.
+To address the above issues, this paper first analyzes internal privileged attacks and
+categorizes them into three typical scenarios: (1) a registered user infers another user’s
+password using known information and launches an impersonation attack; (2) the server
+generates and holds the private key of the terminal device, allowing internal personnel to
+forge the device’s identity; and (3) internal adversaries derive session keys by combining
+registration data with messages transmitted over the public channel. To counter these
+threats, this paper proposes the following measures: the user password is hashed together
+with biometric factors and random numbers to enhance resistance against guessing attacks;
+a user-side random number update mechanism is introduced during the registration
+process; and the server is only responsible for generating part of the terminal’s private key to
+prevent it from having full control over the device’s key, thereby reducing the risk of internal
+attacks. Regarding ESL attacks, this paper identifies their root cause as the protocol’s
+excessive reliance on ephemeral secrets and proposes a key agreement mechanism that
+combines long-term private keys with temporary random numbers to enhance robustness.
+In addition, the attacker model is extended. In the current research, the attacker model
+serves as the foundation for secure protocol design, defining the assumed adversarial
+capabilities and providing the basis for security analyses. The four-category attacker model
+proposed by Wang et al. in 2018 [ 21], widely adopted in the literature, primarily targets
+external attackers and fails to capture threats such as server corruption and ephemeral secret
+leakage. Building upon this, the paper introduces attacker capabilities related to internal
+privilege attacks and ESL attacks, improving the categorization of attacker capabilities
+and making the security analysis more relevant to the actual environment. Based on
+this model, we propose a more robust three factor authentication protocol based on ECC.
+
+--- Page 4 ---
+Sensors 2025 ,25, 6567 4 of 26
+The proposed protocol’s security is formally proven under the ROR model [ 22], and its
+correctness is further validated using the automated formal verification tool ProVerif. The
+results show that the protocol can effectively resist common known attacks while achieving
+better communication and computational efficiency.
+Compared with previous protocols, the main contributions of this paper are as follows:
+• We analyze Wang et al.’s ECC-based protocol [ 18] and identify two major vulnerabili-
+ties—ESL and gateway impersonation attacks.
+• A robust ECC-based three-factor authentication protocol for WMSNs is proposed. It
+leverages elliptic curve operations for lightweight key generation and introduces an
+enhanced adversary model covering insider and ESL attacks.
+• The protocol is formally verified under the ROR model and through automated
+analysis with the ProVerif tool. The findings confirm that the proposed scheme
+withstands known attacks and satisfies security requirements in WMSNs settings.
+• Compared with current protocols, the proposed protocol provides enhanced security
+features while improving computational and communication efficiency.
+The structure of the paper is as follows: Section 2 provides an overview of related
+work. Section 3 presents an enhanced adversary model and evaluation criteria. Section 4
+highlights the weaknesses in Wang et al.’s protocol [ 18]. Section 5 provides a detailed
+explanation of the phases of the proposed protocol. Section 6 presents a security analysis
+and experimental evaluation. Section 7 compares the proposed protocol with other related
+protocols. The Section 9 concludes the paper.
+2. Related Work
+In 2016, Jiang et al. [ 23] proposed a three-factor authentication protocol to promote the
+development of the WMSNs. Although it was claimed to be robust, Ayub et al. [ 24] pointed
+out that the protocol could not resist attacks such as user impersonation and smart card loss,
+and could not provide clock synchronization. Later, Peralta-Ochoa et al. [ 25] pointed out
+that the scheme [ 24] could not defend against man-in-the-middle and replay attacks. Liu
+and Chung [ 26] proposed an authentication scheme for wireless medical sensor network
+applications, claiming it could resist common attacks. In 2018, Challa et al. [ 27] found that
+the scheme [ 26] was vulnerable to threats such as smart card loss, password guessing, user
+impersonation, and internal privilege attacks, and improved it by proposing a three-factor
+user authentication and key agreement protocol. Narwal et al. [ 28] demonstrated that the
+scheme had low communication and computation overhead, but Wang et al. [ 29] pointed
+out that the scheme [ 27] still could not prevent smart card loss, offline dictionary attacks,
+and de-synchronization attacks, and lacked user anonymity and forward security.
+Although researchers have proposed many authentication protocols for the WMSNs,
+internal privilege attacks and ESL attacks have long been underemphasized. Although
+schemes [ 23,24,26,27] mentioned internal privilege attacks, they mostly only consider the
+case where the attacker guesses the password as an internal user, ignoring the possibility
+that the attacker may have the private key of the participants and even be able to calculate
+the session key using the data stored and transmitted through public channels. Therefore,
+these schemes cannot effectively resist internal privilege attacks. In 2018, Dhillon et al. [ 30]
+proposed an authentication protocol for WMSNs that considered two types of internal
+privilege attack scenarios and enhanced protection against internal privilege attacks by not
+storing sensitive information related to users during the registration phase and encrypting
+the information transmitted in the channel. The studies by Azrour et al. [ 31] verified
+that the scheme [ 30] could effectively defend against internal privilege attacks. However,
+Mousavi et al. [ 32] pointed out that the scheme [ 30] still could not resist eavesdropping
+attacks and could not provide reliable authentication. Moreover, attackers could obtain
+
+--- Page 5 ---
+Sensors 2025 ,25, 6567 5 of 26
+ephemeral secrets in the protocol to compute the session key. For a long time, researchers
+have overlooked this potential risk, leading to many authentication protocols [ 23,33] failing
+to effectively defend against ESL attacks. The protocol proposed by Li et al. [ 34] could
+resist ESL attacks, but Koya et al. [ 35] pointed out that the protocol could not prevent
+node capture attacks and failed to provide untraceability. Similarly, the protocols proposed
+by Ryu et al. [ 36] and Roy et al. [ 37], which could defend against ESL attacks, also faced
+security vulnerabilities or excessive overhead issues.
+In addition to traditional authentication and encryption schemes, recent studies have
+explored the use of chaotic systems and memristive neural models to enhance data security
+in multimodal medical environments. For instance, Gao et al. [ 38] proposed a three-
+dimensional memristor-based hyperchaotic map for pseudorandom number generation
+and multi-image encryption, which ensures high-quality randomness and robustness
+against statistical attacks. Similarly, Gao et al. [ 39] introduced a video segment encryption
+method based on the discrete sinusoidal memristive Rulkov neuron, achieving efficient
+protection for medical video data. These approaches provide new insights into secure key
+generation and multimedia data protection, which could inspire future extensions of ECC-
+based authentication protocols for imaging and video monitoring scenarios in WMSNs.
+3. Enhanced Attacker Model and Evaluation Criteria
+In this section, we present the attacker model along with the evaluation criteria. Table 1
+provides a complete list of symbols used in the paper.
+Table 1. Notations and descriptions.
+Notation Description Notation Description
+Ui ith user MS j jth medical sensor
+Svr k kth server A an attacker
+SDu user’s smart device Biou user’s biometric
+IDu identity of Ui PW u password of Ui
+IDms identity of MS j T timestamp
+ku private key of Ui Ku public key of Ui
+kms private key of MS j Kms public key of MS j
+rk Svr′sprivate key PK Svr′spublic key
+SK session key Gen/Rep fuzzy extractor
+public channel security channel
+3.1. Attacker Model
+In 2018, Wang et al. [ 21] proposed a stringent attacker model, as shown in A1 ∼A4
+below. However, the research found that servers should not be regarded as trusted entities,
+as data breaches and unauthorized port listening events have become increasingly common
+in recent years [ 40]. To address such threats, we introduced the A6 attacker capability:
+Acan corrupt the server, eavesdrop, and steal messages received by the server during
+any operation.
+However, during the session key agreement process, users and medical sensor used
+ephemeral secrets (random numbers), which could be leaked. This occurs because these
+secrets are produced by external sources that Acould manipulate. Furthermore, they are
+often pre-computed and stored in insecure devices. Consequently, if the secrets are leaked,
+the session key would also be exposed, and the private keys of the user and medical sensors
+might also be at risk. To address such threats, we introduce the A7 attacker capability:
+Ahas a certain level of ability to guess the random numbers of the participants. A’s
+capabilities are described as follows:
+
+--- Page 6 ---
+Sensors 2025 ,25, 6567 6 of 26
+A1: The Dolev–Yao model [ 41] assumes that Acan intercept, modify, delete, or block
+messages on public communication channels.
+A2: User passwords are typically easy-to-remember strings that follow a Zipf distribu-
+tion [ 42].Acan exhaustively search all elements of the user identity space and
+password space |Did| × | Dpw|offline; and when evaluating non-privacy security, A
+can obtain Ui’s identity ID.
+A3: When evaluating nfactor security ( n=2, 3),Acan obtain any n−1factors. However,
+allnfactors cannot be obtained simultaneously, as this would constitute a trivial
+attack [43].
+A4:Acan obtain the previous session keys between Uiand MS j[21].
+A5:Aphysically captures the medical sensor node with the help of power analysis attacks,
+and can extract all the stored parameters from the memory [44].
+A6:Acan corrupt Svr k, eavesdrop on, and steal the messages received by Svr kduring
+any operation.
+A7:Ahas a certain ability to guess the random numbers of the protocol participants.
+3.2. Evaluation Criteria
+We established the evaluation criteria shown in Table 2 by following a widely rec-
+ognized standard framework [ 43]. To represent resistance against internal attacks, C11 is
+introduced. First, during the registration phase, it is required that the long-term keys of
+the user and the terminal device remain secure, and that the user’s password information
+cannot be accessed by internal users within the registration center. Second, internal users
+must not be able to obtain the session key established between the user and the terminal
+device. In addition, C12 is introduced to address resistance against ESL attacks, further
+enhancing the security of the authentication protocol.
+Table 2. Evaluation criteria (C1–C12) and their definitions in WMSNs.
+No. Security Requirements Definition in WMSNs
+C1 No Password Verifier Table Srv kdoesn’t need to store the Ui’s password or the derived values of the Ui’s password.
+C2 Password Friendly Uiis allowed to select their password and change it directly on SDu.
+C3 Session Key AgreementFollowing the authentication process, a shared session key is generated between Uiand MS j
+to enable secure communication.
+C4 Mutual Authentication Uiand Svr k, as well as Svr kand MS j, can mutually authenticate each other’s authenticity.
+C5 Sound RepairabilityThe scheme enables Uito revoke their SDuwithout altering their identities. Moreover, it
+allows for the dynamic integration of sensor nodes.
+C6 User Anonymity The scheme protects the Ui’s true identity, preventing the tracking of Uiactivities.
+C7 Resistance to Known AttacksThe scheme is capable of defending against various known attacks, including user imperson-
+ation attacks, de-synchronization attacks, replay attacks, offline dictionary guessing attacks,
+and others.
+C8 Resistance to Smart Device Loss AttacksEven if Acaptures the smart device/card and extracts the parameters, they cannot recover the
+password nor use a password guessing attack to impersonate the user.
+C9 Forward Secrecy Leaking long-term keys will not impact the security of previous sessions.
+C10 Resistance to Node Capture Attacks Acannot compromise the protocol by capturing the medical sensor.
+C11 Resistance Insider AttackThe legitimate user’s password information and session key SKcannot be directly accessed by
+the server, nor can it be obtained through simple computations.
+C12 Resistance ESL AttackIn the scheme, even if the random numbers are leaked, the security of the protocol will not be
+compromised.
+4. Review of Wang et al’s Protocol
+In this section, we point out that the protocol proposed by Wang et al. [ 18] is vulnerable
+to ESL attacks and cannot resist gateway impersonation attacks.
+
+--- Page 7 ---
+Sensors 2025 ,25, 6567 7 of 26
+1. ESL Attack: In Wang et al.’s scheme, once Aobtains the session’s temporary informa-
+tion ri, they can obtain the session key SKthrough the following steps.
+(a) Aobtains Msg1={M2,M3,M4,M5}through a public channel.
+(b) Aextracts M11from the message.
+(c) Acalculates the session key SK=h(M2||M11||ri·M11).
+2. Gateway Impersonation Attack: Acan generate a replay message that can pass the
+IoT device verification stage through the following steps:
+(a) Aobtains Msg2={M2,M6,M7,M8}through the public channel.
+(b) Agenerates r∗
+gand computes:
+Xsj=h(xGk||SID j),M9=h(XSj||M2)⊕r∗
+g,M10=h(M2||M9||r∗
+g||SID j||XSj).
+(c) Asends Msg3={M2,M9,M10}toSj.
+(d) After receiving the message, Sjcalculates r′
+g,M′
+10, and verifies M′
+10.
+In this way, the forged message is validated by Sjverification, and Asuccessfully
+performs a gateway impersonation attack.
+5. Proposed Protocol
+5.1. Initialization Phase
+In this work, we assume that the server operates within a local network environment,
+such as a hospital’s internal data center, where communication between medical sensors,
+gateway nodes, and the server is managed using a controlled and trusted infrastructure.
+Nevertheless, the proposed protocol can also be extended to remote cloud-based servers
+with minor adjustments in the communication setup and security assumptions.
+We employ public-key encryption, fuzzy verifiers, and honey-word techniques to
+implement multi-factor security. On the medical sensor side, two elliptic curve point
+multiplication operations are performed to provide forward secrecy [43].
+Before system deployment, Svr kneeds to perform the following actions:
+1. Svr kselects an elliptic curve E(x,y)over the finite field FP, a large prime number p,
+and a point P∈E(x,y)(FP)as the base point.
+2. Svr kselects rkas the global private key and computes PK=rk·Pas the global
+public key.
+When using this protocol, the global private key of the server is assumed to remain
+constant during a specific operational period to ensure consistent authentication for
+registered users and devices. However, it can be periodically refreshed to improve
+resistance against key exposure.
+3. The function h(·)is selected as a one-way hash function.
+Finally, the server securely maintains its private key and publishes the system’s public
+parameters {E(x,y),p,P,PK,h(·)}before system deployment.
+5.2. Registration Phase
+In this protocol, the elliptic curve cryptographic (ECC) operations play a central role in
+achieving key agreement and user anonymity. Specifically, each entity’s public–private key
+pair is generated based on elliptic curve point multiplication, which ensures lightweight
+computation and high security strength.
+The registration phase includes both medical sensor registration and user registration,
+both of which are completed in a secure manner.
+Medical sensor registration phase:
+1. MS jprovides its identifier IDms, generates a random number c, calculates Rms=c·P,
+and after the calculation, sends the registration request {IDms,Rms}toSvr k.
+
+--- Page 8 ---
+Sensors 2025 ,25, 6567 8 of 26
+2. After receiving the registration request, Svr kfirst checks whether IDmsis valid and
+does not already exist in the database. If IDmsalready exists, rejects MS j’s registration
+request. Otherwise, Svr kgenerates a random number d, computes Kms=Rms+
+d·P, and calculates Wsr=rk·Kms.Svr kstores {IDms,Kms,Wsr}and then sends
+{IDu,Kms,d}toMS jvia a secure channel.
+3. After receiving the message, MS jcalculates kms= (c+d)mod p , computes Wrs=
+kms·PK, and stores {IDu,Kms}.
+It should be noted that the private key of MS jis generated locally on the MS jside
+rather than on the Svr kside. This approach avoids the risk of private key leakage caused
+bySvr kbeing only semi-trusted. In addition, each sensor node only needs to store a small
+number of cryptographic parameters, including the public system parameters {E(x,y),
+p,P,PK,h(·)}, its own private key kms, the corresponding public key Kms, and IDu. There-
+fore, the memory requirement for each sensor device is minimal, making the proposed
+protocol suitable for lightweight medical sensors with limited storage capacity. The above
+process is shown in Figure 2.
+Figure 2. Medical sensor registration phase.
+User registration phase:
+1. Uiinputs IDu,PW u, and SDu, and selects a random number a. It then uses the
+fuzzy extractor Gen(Biou) = ( δu,θu)to extract biometric information. HPW u=
+h(PW u||δu||a)and Ru=a·Pare calculated. Finally, Uisends a registration request
+{IDu,HPW u,Ru}toSvr kvia a secure channel.
+2. After receiving the registration request, Svr kgenerates a random number b, and
+calculates B1=h(IDu||rk||b),B2=h(HPW u||IDu)⊕B1, and Ku=Ru+b·P. Here,
+B1is used to conceal Ui’s true identity, B2is used to transmit B1, and KuisUi’s public
+key. After the calculations, Svr kstores {IDu,Honey −List}and securely transmits
+{IDms,Ku,b,B2,P,PK}toUivia a secure channel.
+3. After receiving the message, SDugenerates a new random number a′, and calculates
+B1=B2⊕h(HPW u||IDu),HPWnew
+u=h(PW u||δu||a′),
+A2=h(IDu||HPWnew
+u||B1)mod n 0,B2=h(HPWnew
+u||IDu)⊕B1,ku= (a+b)mod p .
+Finally, SDustores {IDms,Ku,n0,P,PK}.
+The user registration stage is illustrated in Figure 3.
+The update of the random number ais crucial for defending against insider privilege
+attacks. In the login phase, both the password and biometric features are used to derive
+HPW uin order to authenticate UionSDu. However, once the administrator of Svr kobtains
+the parameters stored in SDuand Ui’s biometric features, they can infer the PW ufrom
+
+--- Page 9 ---
+Sensors 2025 ,25, 6567 9 of 26
+HPW u, and use Ui’s login process to verify whether HPW uand HPW∗
+uare equal, thereby
+checking the correctness of PW u. To prevent this, we update the random number aand
+modify HPW utoHPWnew
+u. In addition, Ui’s private key is generated on the Uiside rather
+than on the Svr kside, thereby avoiding the risk of private key leakage caused by the
+semi-trusted Svr k.
+Figure 3. User registration phase.
+5.3. Authentication Phase
+When Uineeds to access data from MS j, the Ui,Svr k, and MS jneed to go through the
+following authentication process. Eventually, Uiand MS jwill establish a session key for
+secure communication thereafter. The specific process is shown in Figure 4.
+1. Ui−→ Svr k:{S1,S3,S4}.
+Uiinputs the identity ID∗
+uand password PW∗
+u, and the biometric data Bio∗
+uis stored
+inSDuthrough the fuzzy extractor. SDucomputes δ∗
+u=Rep(Biou,θu),HPW∗
+u=
+h(PW∗
+u||δ∗
+u||a),B∗
+1=B2⊕h(HPW∗
+u||ID∗
+u),A∗
+2=h(ID∗
+u||HPW∗
+u||B∗
+1)mod n 0. Then,
+it checks if A∗
+2is equal to A2to verify Ui’s legitimacy. If A∗
+2̸=A2, rejects Ui’s
+login request. Otherwise, generates a random number a1and a timestamp T1,and
+calculates S1=a1·Ku,S2= (a1kumod q )·PK,S3=h(S1||S2)⊕(IDu||IDms),S4=
+h(B∗
+1||IDu||S1||S2||IDms). Finally, the login request {S1,S3,S4}is sent to Svr k.
+2. Svr k−→ MS j:{S1,S6,S7}.
+After receiving the login request, Svr kfirst checks whether |T′
+1−T1|<∆T
+holds. If it does, it calculates S′
+2=rk·S1,ID′
+u||ID′
+ms=h(S1||S′
+2)⊕S3,S′
+4=
+h(B1||ID′
+u||S1||S′
+2||ID′
+ms), and verifies S′
+4?=S4. If S′
+4̸=S4,Svr kterminates
+the request. Otherwise, it generates a timestamp T2, calculates S5=h(Wsr||T2),
+S6=S5⊕ID′
+uand S7=h(S1||S5||ID′
+ms||ID′
+u). Finally, it sends {S1,S6,S7}toMS j.
+3. MS j−→ Svr k:{S8,S9}.
+After receiving the message, MS jfirst checks whether |T′
+2−T2|<∆Tholds. If it does,
+it calculates S′
+5=h(Wrs||T′
+2),ID′′
+u=S′
+5⊕S6,S′
+7=h(S1||S′
+5||IDms||ID′′
+u). Then, it
+checks whether S′
+7?=S7. IfS′
+7̸=S7, it terminates the session. Otherwise, it generates
+a random number c1, calculates S8=c1·Kms,S=c1kmsmod q )·S1,SK=h(S1||S8||S),
+S9=h(S1||S8||IDms||Kms). Finally, it sends {S8,S9}toSvr k.
+4. Svr k−→ Ui:{S8,S10}.
+After receiving the message, Svr kcalculates S′
+9=h(S1||S8||ID′
+ms||K′
+ms). Then, it
+checks whether S′
+9?=S9. IfS′
+9̸=S9, it terminates the session. Otherwise, calculates
+S10=h(S1||S′
+2||ID′
+u||ID′
+ms||B′
+1||S8). Finally, it sends { S8,S10} toUi.
+
+--- Page 10 ---
+Sensors 2025 ,25, 6567 10 of 26
+5. When Uireceives {S8,S10}, it calculates S′
+10=h(S1||S2||IDu||IDms||B∗
+1||S8). Then,
+it checks whether S′
+10?=S10. If S′
+10̸=S10, the session is terminated. Other-
+wise, this indicates that Svr khas successfully authenticated the Ui.Uiaccepts
+SK=h(S1||S8||(a1kumod q )·S8)as the session key shared with MS j, and the verifi-
+cation process is successfully completed.
+Figure 4. Authentication phase.
+Note that we employ public key encryption, fuzzy verifier, and honeywords technol-
+ogy to achieve multifactor security. Among them, the honeywords mechanism records
+user login failures and works in conjunction with the fuzzy verifier to resist the offline
+password-guessing attacks mentioned in the evaluation criteria. However, in practical
+deployment, the performance of the fuzzy extractor may be affected by environmental noise
+and the precision of biometric data acquisition, which could introduce a certain degree
+of instability in key reconstruction. To mitigate this issue, appropriate error-correction
+mechanisms and biometric signal preprocessing techniques can be employed to ensure the
+reliability of the extracted keys.
+5.4. Password Change Phase
+In this phase, Uican change the password without needing to interact with Svr k.
+1. Ui−→ SDu:{IDu,PW u,Biou,PWnew
+u}.
+Uiinitiates a password update request to SDuand submits {IDu,PW u,Biou,PWnew
+u}
+2. SDucalculates δ∗
+u=Rep(Biou,θu),HPW∗
+u=h(PW∗
+u||δ∗
+u||a),B∗
+1=B2⊕h(HPW∗
+u||ID∗
+u),
+A∗
+2=h(ID∗
+u||HPW∗
+u||B∗
+1)mod n 0. If A∗
+2̸=A2, it rejects the request. Otherwise,
+it calculates HPWnew
+u=h(PWnew
+u||δ∗
+u||a),Bnew
+1=B2⊕h(HPWnew
+u||IDu),Anew
+2=
+
+--- Page 11 ---
+Sensors 2025 ,25, 6567 11 of 26
+h(IDu||HPWnew
+u||Bnew
+1)mod n 0. Finally, B∗
+1and A∗
+2are replaced with Bnew
+1and Anew
+2,
+completing the password update.
+The password change phase is performed locally on Ui’s device without transmitting
+the new password over the public channel. During this phase, only hashed or encrypted
+values derived from the new password are used to update the local authentication parame-
+ters. Since the new password is never exposed in plaintext and no sensitive information is
+exchanged with the server, the local password update process is secure.
+5.5. Re-Registration Phase
+Uiwith frozen accounts can restore the following services during the re-registration
+phase.
+1. Ui−→ Svr k:{IDu,HPW u,Reregrequest }.
+2. Svr k−→ Ui:{Anew
+2,Bnew
+2,PK}. Upon receiving the re-registration request, Svr kfirst
+checks the database for the IDu; if not found, the request is rejected. Otherwise,
+it selects a new random number bnew, computes Bnew
+1=h(IDu||rk||bnew),Bnew
+2=
+h(HPW u||IDu)⊕Bnew
+1, stores {IDu,Bnew
+2,bnew}, and finally, it sends {Ku,IDms,bnew,
+Bnew
+2,P,PK}toUi.
+3. After receiving the response from Svr k,SDuselects a new random number anew,
+performs the calculations according to the registration phase process, and finally
+stores {ku,IDms,n0,P,PK}.
+6. Security Analysis
+6.1. Formal Security Analysis
+This section provides the formal security proof of the proposed protocol under the
+ROR model [22].
+We formally prove the security of the proposed protocol under the ROR model,
+providing a game-based proof ( GM 0˘GM 5) with step-by-step probabilistic bounds. Each
+game transition illustrates how A’s advantage is gradually reduced under well-defined
+security assumptions.
+Players : In a three-party protocol P, it contains three participants: Ui,Svr k, and
+MS j. During the protocol execution, U,Svr, and MSare instantiated as Ui,Svr k, and MS j
+respectively. Let Irefer to the set of protocol instances, with Itbeing the t-th instance.
+Queries : These query statements aim to simulate the capabilities of a real A, with the
+following query types available to A:
+1. Execute (Ur
+i,Svrs
+k,MSt
+j):This query simulates a passive attack, which is used by Ato
+obtain the information passed between entities.
+2. Send(I,It
+i,m):In this query, an active attack is simulated as I, sends a message mto
+entity It
+i, and receives a response from It
+i.
+3. Reveal (It):The query simulates the leakage of an established session key by out-
+putting the session key for Itif it has been created.
+4. Corrupt (I):This query simulates A’s ability to corrupt and includes three scenarios:
+• For I=Ui,Ahas the ability to obtain two of the three factors, i.e., output
+{PW u,Biou}or{PW u,SDu}or{Biou,SDu}.
+• For I=Svr k,Acan obtain the RCk’s private key rkand authentication table
+{IDu,Honey −List}, i.e., output {rk,{IDu,Honey −List}}.
+• For I=MS j,Acan obtain MS j’s private key kms, i.e., output kms.
+5. Test(It
+j):This query aims to define the semantic security of session keys rather than
+simulate A’s capabilities. It is restricted to “fresh” sessions and is permitted only
+once. If It
+jlacks a session key or the session is not considered “fresh”, it returns ⊥.
+
+--- Page 12 ---
+Sensors 2025 ,25, 6567 12 of 26
+Otherwise, a random bit bis selected. When b=1, the session key is output; when
+b=0, a random string of identical length is returned.
+In addition, it is also necessary to define Partnering, Freshness, Semantic Security, and
+the Computational Difficulty Problem.
+Partnering : Assume siddenotes the session identifier and piddenotes the partner
+identifier. Ur
+iand MSt
+jare recognized as partners if and only if: (1) mutual authentication
+is successfully achieved by both instances; (2) both instances hold the same sid; (3) Ur
+i’spi f
+isMSt
+jand MSt
+j’spidisUr
+i.
+Freshness : The following conditions must be satisfied for an instance Ito be consid-
+ered fresh: (1) Ihas been authenticated and holds a session key; (2) Ahas not conducted
+aReveal query targeting Ior its partner; (3) the Corrupt (Ui)query has been executed, at
+most, once; (4) the Corrupt (MS j)query has not been executed, or even if Corrupt (Svr k)
+has been executed, Ahas not performed a Send query.
+Semantic Security : The session key SK’s security is defined through this notion.
+During protocol Pexecution, Acan perform a polynomial number of Execute ,Send , and
+Reveal queries, along with a single Test query on a fresh instance. At the game’s conclusion,
+Aneeds to guess the bit b.Acorrect guess implies that Ahas successfully compromised
+the session key’s semantic security, represented by Pr[Succ(A)]. The advantage gained by
+Ain breaching the protocol’s semantic security is calculated as follows:
+AdvP
+A= [2Pr[Succ]−1]≤ε (1)
+Elliptic Curve Computational Diffie-Hellman Problem (ECCDHP) : Given three
+points, x1,x2, and P, on the elliptic curve Ep, for a probabilistic polynomial-time adversary
+A, the computation of x1x2Pis considered hard. The advantage AdvECCDHP(A)can be
+neglected for sufficiently small ε:
+AdvECCDHP(A) =Pr[A(x1P,x2P) =x1x2P;x1,x2∈Z∗
+p]<ε (2)
+ECCDLP : On the elliptic curve Ep, given points Pand xP, it is hard for a probabilistic
+polynomial-time Ato compute x. The advantage AdvECCDLP(A)can be neglected for
+sufficiently small ε:
+AdvECCDLP(A) =Pr[A(P,xP) =x;x∈Z∗
+p,P∈G]<ε (3)
+Next, we prove that A’s probability of successfully breaking the protocol is negligible.
+Theorem 1. Assume Aperforms, at most, qsSend queries, qeExecute queries, and qhHash
+queries within polynomial time. Let AdvECCDHP(A)andAdvECCDLP(A)represent A’s advantage
+in breaking the ECCDHP andECCDLP problems, respectively, and let ldenote the length of the
+security parameter. In this case, the advantage of Ain compromising protocol Pis as follows:
+AdvAKA
+A≤2q2
+h+qs
+2l+(qs+qe)2
+p+2qhMAX{AdvECCDHP(A),AdvECCDLP(A)} (4)
+Proof. We prove Theorem 1 through a series of games (Game GM 0−Game GM 5). Let
+Succ ibe the event where Asuccessfully guesses the bit bin the Test query of game GM i.
+The advantage in winning game GM iisAdvAKA
+A,GM⟩. Hence, Game GM 0corresponds to the
+real protocol attack.
+
+--- Page 13 ---
+Sensors 2025 ,25, 6567 13 of 26
+Game GM 0: Simulates the real attack in the random oracle model, so we have the
+following:
+AdvAKA
+A= [2Pr[Succ 0]−1] (5)
+Intuitive explanation for GM 0→GM 1: In Game GM 1, we maintain the real execution
+of the proposed protocol but limit the adversary to the passive observation of transmitted
+messages through the Execute oracle. No additional oracles or capabilities are introduced
+in this step. Therefore, the adversary’s view in GM 1is identical to that in GM 0, meaning
+that no effective advantage is gained. Hence, we have Pr[Succ 1] =Pr[Succ 0].
+Game GM 1: In this game, Aintercepts the messages between the three participants
+through the query Execute (Ur
+i,Svrs
+k,MSt
+j), and then Acan use the Reveal query and the
+Test query to determine whether the session key SKis real or random. Areplaces the
+real session key with a random value. This modification does not affect the adversary’s
+advantage because the key is computationally indistinguishable under the hardness of the
+ECDLP problem, meaning that advantage does not increase compared to Game GM 0:
+Pr[Succ 1] =Pr[Succ 0] (6)
+The intuitive explanation for GM 1→GM 2is as follows: In this step, the adversary is
+allowed to actively send forged messages using the Send oracle. However, these forgeries
+can only be accepted if rare events, such as hash collisions or nonce collisions, occur.
+Therefore, the difference in advantage between GM 1and GM 2is negligible and bounded
+by the probability of these collision events.
+Game GM 2: In this game, by adding Send queries and Hash queries, we can transform
+Game GM 1into Game GM 2, where Aconstructs a forged message that is believed by the
+real communication parties. The protocol’s semantic security is breached only when A
+discovers a collision that results in a valid message. Our protocol features two types
+of collisions:
+• The occurrence of a collision in the output of the hash function, with a probability no
+greater thanq2
+h
+2l+1;
+• The occurrence of a collision in the random number a1, with a probability no greater
+than(qs+qe)2
+2p.
+Therefore, unless one of the above two collisions occurs, A’s advantage remains the
+same as in game Game GM 1. We have the following:
+|Pr[Succ 2]−Pr[Succ 1]| ≤q2
+h
+2l+1+(qs+qe)2
+2p(7)
+Intuitive Explanation for GM 2→GM 3: In Game GM 3, we terminate the simulation
+when the adversary correctly guesses the verification values (such as S4,S7,S9, orS10)
+without querying the corresponding hash oracles. This step models the event that an
+adversary forges valid authentication tags by random guessing. The success probability in
+such a case is negligible and bounded by1
+2l.
+Game GM 3: In this game, Areplaces certain intermediate parameters ( S4,S7,S9,S10)
+related to Svr k’s or Ui’s secret values with randomly generated ones. Due to the security
+of the ECC-based key derivation, the adversary gains no additional information from this
+substitution. Thus, we have the following:
+|Pr[Succ 3]−Pr[Succ 2]| ≤qs
+2l(8)
+
+--- Page 14 ---
+Sensors 2025 ,25, 6567 14 of 26
+Intuitive Explanation for GM 3→GM 4: In this step, we idealize the computation of the
+session key components, assuming that the adversary cannot derive them without solving
+the elliptic curve computational problems ( ECCDHP and ECCDLP ). This transformation
+represents the reduction from the protocol’s real security to the hardness of standard ECC
+problems. Thus, the difference in the adversary’s advantage between GM 3and GM 4is
+bounded by the advantage of solving these problems.
+Game GM 4: This game considers the security of the session key. Since SKcontains
+(a1,ku)and(c1,kms),Acannot know the correct values without the corresponding long-
+term and short-term secrets. Acan use Execute and Hash queries to compute the parame-
+ters. There are the following four cases:
+•Aexecutes Corrupt (Ui)and Corrupt (MS j), meaning Acan obtain kuand kmsforUi
+and MS jbut cannot obtain the ephemeral secret.
+•Aexecutes Reveal (Ui)and Corrupt (MS j). In this case, Acan obtain the ephemeral
+secret a1ofUiand the long-term secret kmsofMS j.
+•Aexecutes Corrupt (Ui)and Reveal (MS j). In this case, Acan obtain the long-term
+secret kuofUiand the ephemeral secret c1ofMS j.
+•Aexecutes Reveal (Ui)and Reveal (MS j), meaning Acan obtain the ephemeral secret
+a1ofUiand c1ofMS j.
+In the above four cases, without solving ECCDHP orECCDLP ,Ais unable to derive
+the session key SK. Therefore, Game GM 4and Game GM 3are indistinguishable as long as
+ECCDHP and ECCDLP remain consistent. Thus, we have the following:
+|Pr[Succ 4]−Pr[Succ 3]| ≤ hMAX{AdvECCDHP(A),AdvECCDLP(A)} (9)
+Intuitive Explanation for GM 4→GM 5: Finally, in Game GM 5, the real session key is
+replaced with a truly random key of the same length. The adversary’s goal now becomes
+distinguishing the real key from the random one. Since all previous events have negligible
+probabilities, the adversary’s advantage in this final game is approximately zero, meaning
+that the proposed protocol is secure under the ROR model.
+Game GM 5: Compared to Game GM 4, this game simulates the situation where A
+executes SK=h(S1||S8||S)query. If Asends a Test query, the game will be aborted. We
+can conclude that
+|Pr[Succ 5]−Pr[Succ 4]| ≤q2
+h
+2l+1(10)
+After all the oracles have been completed, Aneeds to distinguish between the random
+value and the actual session key. In the Test query, Ahas a1
+2chance of obtaining the correct
+key parameter. Therefore, we can conclude that
+Pr[Succ 5] =1
+2(11)
+By considering all possibilities, we prove that Theorem 1 holds.
+6.2. Descriptive Security Analysis
+1. Session Key Agreement: After the mutual authentication is completed, Uiand
+MS jshare a session key SK=h(S1||S9||S) = h(S1||S9||a1ku·S9) = h(a1·Ku||c1·
+Ks||a1kuc1·Ks), which is used to protect subsequent communication between Uiand
+MS j. Since the random numbers a1and c1are unique for each session, each session
+key is independent of the others. Therefore, the exposure of the session key in one
+session does not influence the keys established previously or in the future.
+
+--- Page 15 ---
+Sensors 2025 ,25, 6567 15 of 26
+2. Mutual Authentication: Uiand MS jachieve mutual authentication through Svr k.
+Specifically, Uiand Svr kauthenticate each other by verifying whether S′
+4?=S4and
+S′
+10?=S10hold. Similarly, Svr kand MS jachieve mutual authentication by verifying
+whether S′
+7?=S7and S′
+9?=S9hold. If any of these conditions are not satisfied, the
+session is terminated. Therefore, the proposed protocol successfully achieves mutual
+authentication among the three parties.
+3. Anonymity and Untraceability: The protocol uses the secret parameter S2, generated
+through public-key technology, to protect IDuand IDms, with S2being different
+for each session. Specifically, the identity identifiers IDuand IDmsare not directly
+transmitted to the Svr k. Instead, they are sent in the form of S3=h(S1||S2)⊕
+(IDu||IDms). The only entities that can calculate S2areUiand Svr k, which holds the
+private key. Acannot obtain IDuand IDms, ensuring the anonymity of Uiand MS j.
+On the other hand, since S1,S3,S4and S5in the login request dynamically change
+with the random number a1,Acannot track a specific Uiand MS jby eavesdropping
+on the login request message.
+4. Resistance Smart Device Loss Attack: Assume the Ui’s smart device SDuis lost
+and obtained by A, who can retrieve data (IDms,Ku,n0,P,PK). On the one hand,
+ifAwants to change the password without being noticed by the device, they must
+construct the correct A∗
+2=h(ID∗
+u||HPW∗
+u||B∗
+1)mod n 0in order to pass the verification.
+However, the data retrieved by Adoes not help in computing A∗
+2. On the other hand,
+ifAwants to correctly guess the password, they can use A∗
+2and S4to verify the
+correctness of their guess. For A∗
+2, even if Awith biometric features finds identity
+and password that satisfy h(ID∗
+u||HPW∗
+u||B∗
+1)mod n 0=A∗
+2, in order to further
+confirm the password’s correctness, Amust perform online verification, which will
+be blocked by the Honey −List. For S4, as described in (3), only the real Uiwho
+selects a1and the Svr kthat knows the private key rkcan compute S2.Acannot
+compute S2, and therefore cannot construct S4, making it impossible to guess the
+password’s correctness by comparing S′
+4and S4. In summary, our scheme is resilient
+to such attacks.
+5. Resistance User Impersonation Attack: Aimpersonates the Uiby forging the login
+request S1,S3,S4, where S4is composed of S2, as discussed in (4). Acannot compute
+S2. Therefore, the proposed protocol is capable of defending against user imperson-
+ation attacks.
+6. Resist De-Synchronization Attack: In our protocol, we use random numbers and
+public-key algorithms to achieve user anonymity and resist replay attacks. Par-
+ticipants do not need to maintain clock synchronization consistency or some
+temporary certificate-related parameters. Therefore, our scheme can resist de-
+synchronization attacks.
+7. Resistance Replay Attack: Suppose Ahas obtained all the login and authentication
+messages transmitted through a public channel and attempts to replay them to Ui,
+Svr k, and MS j. However, in each session, new random numbers a1,c1and times-
+tamps T1,T2are generated. Once the replayed messages reach Svr kand MS j, both
+entities will verify S′
+4=h(B1||ID′
+u||S1||S′
+2||ID′
+ms||T′
+1)and S′
+7=h(S1||S′
+5||IDms||ID′
+u).
+Therefore, the proposed scheme can resist replay attacks.
+8. Resistance Offline Dictionary Guessing Attack: Acan retrieve the parameters from
+SDuand generate an authentication factor using guessed identity and password. By
+comparing the generated factor with the real one, Acan verify the accuracy of the
+guessed password. On the one hand, the password is protected by the ‘ f uzzy−
+veri f ier ’ technique, and the ‘ honey−list’ limits A’s online guessing attempts by
+recording failed logins. On the other hand, for the authentication factors transmitted
+
+--- Page 16 ---
+Sensors 2025 ,25, 6567 16 of 26
+over a public channel, in order to conduct an offline dictionary guess attack, Amust
+compute S4=h(B∗
+1||IDu||S1||S2||IDms||T1). However, only Svr k’s private key rkand
+theUi’s private key kucan compute the parameters B∗
+1and S2. Therefore, the proposed
+scheme not only resists offline dictionary guess attacks against smart devices but also
+against offline dictionary guess attacks over public channels.
+9. Perfect Forward Secrecy: As described in (1), the session key SK=h(S1||S8||S)shared
+between Uiand MS jis associated with Ui’s private key kuand the random numbers
+a1and c1. Even if the private key is compromised, Acannot use it to decrypt past
+session records. Since Aneeds to solve the elliptic curve discrete logarithm problem
+to obtain the parameter S, the future session keys SKremain secure. Therefore, the
+proposed scheme achieves perfect forward secrecy.
+10. Resistance Sensor Node Capture Attack: Assuming Acaptures MS jand uses
+power analysis attacks to extract the stored parameters {IDu,Kms,P,PK}, during
+the authentication phase, MS jsends {S8,S9}toSvr k, where S8=c1·Kmsand
+S9=h(S1||S8||IDms||Kms). The parameter S8is generated using the node’s pub-
+lic key Kmsand a random number c1, which is created by the node itself. Aonly has
+Kmsand cannot compute {S8,S9}. Moreover, when Asteals the session key, gener-
+ating SK=h(S1||S8||S)requires calculating S8and S, where S= (c1kmsmod q )·S1.
+Since the session key SKcan only be computed by Uiand MS j, the proposed scheme
+effectively resists node capture attacks.
+11. Resistance Insider Privilege Attack:
+• After successful registration, Agains access to the registered smart device SDu
+and extracts the stored data. However, upon receiving the message from the
+server, the smart device selects a new random number a′and updates HPW u
+to a new value HPWnew
+u, ensuring that HPWnew
+u̸=HPW u. As a result, Svr kis
+unable to obtain the verification parameters needed to guess Ui’s password.
+• The private keys on both the Uiside and MS jside are generated locally rather
+than on the Svr kside, thereby avoiding security threats caused by private key
+leakage due to the semi-trusted nature of Svr k.
+• Assuming that Acan obtain the secret parameters transmitted during the regis-
+tration phase, namely IDu,HPW u,RUand IDms,Ku,b,B2,P,PK, as well as the
+public channel messages M1,M2and M3,Ais still unable to compute the session
+keySK. Therefore, the proposed scheme is resistant to internal privileged attacks.
+12. Resistance Ephemeral Secret Leakage Attack: The session key SK=h(S1||S8||S),
+associated with Ui’s private key kuand the random numbers a1and c1, where S1=
+a1·Ku,S8=c1·Kmsand S= (c1kmsmod q )·S1. Even if Agains the random numbers
+a1and c1, they cannot compute the Ui’s private key ku. To calculate the session key, A
+must obtain both the random numbers a1,c1, and the Ui’s private key ku, which is an
+infeasible task. Therefore, even if the two random numbers are leaked, the previous
+session keys will not be compromised.
+13. Resistance to Combined and Multi-Adversary Attacks: In addition to insider priv-
+ileged and ESL attacks, the proposed protocol can also resist more complex threat
+scenarios involving multiple adversaries or combined attacks. Even if several mali-
+cious entities attempt to cooperate, the use of independent session keys and dynamic
+pseudonyms ensures that compromising one node does not reveal information about
+others. Furthermore, the mutual authentication and key agreement steps rely on
+fresh random values and ECC-based computations, preventing coordinated replay or
+collusion-based attacks.
+
+--- Page 17 ---
+Sensors 2025 ,25, 6567 17 of 26
+6.3. Automatic Formal Verification by ProVerif
+ProVerif [ 45] is an automated tool for verifying the security of cryptographic protocols.
+It uses Pi calculus and Prolog-based rules to evaluate protocol confidentiality and supports
+a wide range of cryptographic primitives, including Diffie–Hellman key exchange, hash
+functions, and symmetric as well as asymmetric encryption algorithms.
+In this section, we employ ProVerif to verify the security of the proposed protocol.
+The code of the user process is shown in Figure 5, which illustrates the workflow of the
+login and authentication phases. Similarly, the modeling procedures for Svr kand MS j
+follow the same approach. In the experiment, sch1represents the secure channel used for
+communication between Uiand Svr kduring the registration phase, while ch1 denotes the
+public channel used in the authentication phase. In addition, Ui,Svr kand MS jeach have
+their own processes, represented as (!User)|(!RegenAuth )|(!Device ).
+Figure 5. The process of Uiin the ProVerif tool.
+We used the standard ProVerify query for verification. The queries were as follows:
+1. query attacker(kU).
+2. query attacker(rk).
+3. query attacker(PWu).
+4. query attacker(SKU).
+5. query attacker(SKMS).
+These queries were respectively used to check whether Ui’s private key kU,Svr k’s
+private key rk,Ui’sPW u, and the session key SKUand SKMScan be derived by the attacker.
+The ProVerif tool results are illustrated in Figure 6.
+
+--- Page 18 ---
+Sensors 2025 ,25, 6567 18 of 26
+Figure 6. Simulation results.
+The results indicate that Acannot interfere with the authentication process or retrieve
+the session key.
+7. Performance Comparison
+This section presents a comparison of our protocol’s performance with that of related
+protocols [ 46–50], emphasizing security features, computational efficiency, and communi-
+cation overhead.
+7.1. Performance Comparison
+The proposed protocol is compared with six other protocols [ 46–50] regarding func-
+tionality and security, as shown in Table 3. Compared with existing protocols, our proposed
+scheme offers better security and more features.
+Table 3. Performance comparison.
+Scheme C1 C2 C3 C4 C5 C6 C7 C8 C9 C10 C11 C12
+[46] ✓ ✓ ✓ ✓ ✓ ✓ ✓ ×✓× × ×
+[47] ✓ ✓ ✓ × × × × × ✓×✓ ×
+[48] ✓ ✓ ✓ ✓ ✓ ✓ ×✓ ✓ ✓ ✓ ×
+[49] ✓×✓ ✓ ✓ ✓ × × × ✓ ✓ ×
+[50] ✓ ✓ ✓ ✓ × × × × × ✓ ✓ ×
+Ours ✓ ✓ ✓ ✓ ✓ ✓ ✓ ✓ ✓ ✓ ✓ ✓
+C1: no password verifier table; C2: password friendly; C3: session key agreement; C4: mutual authentica-
+tion; C5: sound repairability; C6: user anonymity; C7: resists known attacks (user impersonation attacks,
+de-synchronization attacks, replay attacks, offline dictionary guessing attacks); C8: resists smart card loss attack;
+C9: forward secrecy; C10: resist node capture attack; C11: resists insider attack; C12: resists ESL attack. ✓:
+supporting a functional feature or ensuring security; ×: lacking a functional feature or not ensuring security.
+7.2. Computation Cost
+For evaluation purposes, we denote Tmas the time for a single elliptic curve point
+multiplication, Thfor a one-way hash operation, and TBfor fuzzy biometric extraction.
+The experiments were conducted on two platforms: a server equipped with an Intel(R)
+Core(TM)i52 GHz CPU , 16 GB RAM , and macOS 13.4.1 , and a Raspberry PI 3Model B +
+sensor node featuring an ARM Cortex −A1.4GHz processor and 1 GB RAM . For the
+Curve 25,519 elliptic curve with a 384-bit point length and prime p=2192, the average
+execution times on the server were 1.258 ms for point multiplication, 0.005 ms for hash
+computation, and 1.258 ms for fuzzy biometric extraction. On the Raspberry PI 3Model B +
+sensor node, under the same conditions, the corresponding average times were 2.225 ms,
+0.019 ms, and 2.225 ms, respectively. Table 4 and Figure 7 shows the time overhead for each
+authentication and key agreement process in the various protocols.
+
+--- Page 19 ---
+Sensors 2025 ,25, 6567 19 of 26
+Table 4. Computation costs.
+Scheme User (ms) Server (ms) Medical Sensor (ms) Total Cost (ms) Total ( ↓%)
+[46] 8 Th+3Tm+TB≈5.072 7 Th+Tm≈1.291 4 Th+2Tm≈2.536 19 Th+6Tm+TB≈8.901 0.11%
+[47] 16 Th+5Tm+TB≈7.628 11 Th+3Tm≈3.829 48 Th+4Tm≈5.072 35 Th+12Tm+TB≈16.529 46.2%
+[48] 22 Th+5Tm+TB≈7.658 18 Th+4Tm≈5.122 8 Th+3Tm≈3.814 48 Th+12Tm+TB≈16.594 46.42%
+[49] 14 Th+4Tm+TB≈6.36 25 Th+3Tm≈3.899 5 Th+2Tm≈2.541 44 Th+9Tm+TB≈12.8 30.54%
+[50] 16 Th+5Tm+TB≈7.628 9 Th+3Tm≈3.819 8 Th+4Tm≈5.072 33 Th+12Tm+TB≈16.519 46.18%
+Ours 7 Th+3Tm+TB≈5.067 6 Th+Tm≈1.288 4 Th+2Tm≈2.536 17 Th+6Tm+TB≈8.891 -
+↓: reduction in the overhead of our scheme over existing schemes.
+Figure 7. Simulation results [46–50].
+During the login and authentication phases, Uiperforms seven one-way hash op-
+erations ( Th) to generate HPW∗
+u,B∗
+1,A∗
+2,S3,S4,S′
+10and the session key SK. In addition,
+Uiperforms three elliptic curve point multiplications ( Tm) for the computations of S1,
+S2and SK, as well as one fuzzy feature extraction operation ( TB) for biometric verifica-
+tion. Similarly, Svr kexecutes six one-way hash operations and one point multiplication
+during the authentication phase, while MS jexecutes four one-way hash operations and
+two point multiplications. Therefore, the computational cost of the proposed protocol is
+expressed as Ui:7Th+3Tm+TB,Svr k:6Th+Tm,MS j:4Th+2Tm. So, the total compu-
+tational cost can be written as 17Th+6Tm+TB≈8.891 ms. For comparison, the com-
+putational costs of the related protocols were calculated using the same method, among
+which Huang et al.’s protocol [ 48] showed the highest computational cost, with a total of
+48Th+12Tm+TB≈16.594 ms. Li et al.’s protocol [ 46] showed the lowest computational
+cost, with a total of 19Th+6Tm+TB≈8.901 ms. Compared to Huang et al.’s and Li et
+al.’s protocol, the computation cost of the proposed protocol are reduced by 46.42% and
+0.11% , respectively. When compared with other related protocols [ 47,49,50], costs reduced
+by 46.2%, 30.54% and 46.18%, respectively.
+Specifically, the computational cost of the intermediate server is reduced by 0.23% ,
+66.36% ,74.89% ,66.98% , and 66.27% , respectively, as shown in Table 5. These results
+demonstrate that the proposed scheme optimizes resource consumption and maintains high
+computational efficiency in resource-constrained medical IoT environments, particularly in
+scenarios where intermediate servers are connected to multiple sensor nodes.
+
+--- Page 20 ---
+Sensors 2025 ,25, 6567 20 of 26
+Table 5. Comparison of server computation costs.
+Scheme Server (ms) Total ( ↓%)
+[46] 7 Th+Tm≈1.291 0.23%
+[47] 11 Th+3Tm≈3.829 66.36%
+[48] 18 Th+4Tm≈5.122 74.89%
+[49] 25 Th+3Tm≈3.899 66.98%
+[50] 9 Th+3Tm≈3.819 66.27%
+Ours 6 Th+Tm≈1.288 -
+↓: reduction in the overhead of our scheme over existing schemes.
+It is evident that the proposed protocol results in lower computational overhead
+during the authentication phase.
+7.3. Communication Cost
+Assume the sizes of user identity IDu, medical sensor IDms, random number R,
+timestamp T, ECC point multiplication Mand hash output Hare 64 bits, 64 bits, 256 bits,
+32 bits, 320 bits, and 256 bits, respectively. Table 6 and Figure 8 shows the communication
+overhead for each authentication process in various protocols.
+Table 6. Communication Costs.
+Scheme N. User (Bit) Server (Bit) Medical Sensor (Bit) Total Cost (Bit) Total ( ↓%)
+[46] 4 M+2ID+H 2M+2H+R M +2H 3200 22%
+[47] 3 2 M+2ID+T+H M +ID+T+H M +ID+T+2H 2656 6.1%
+[48] 4 M+2ID+H+T 3M+2ID+6H+2R+2T M +2H+T 4800 48.85%
+[49] 4 2 M+2ID+2T+H M +2R+T+H M +T+H 2816 11.36%
+[50] 4 M+4ID+R+T M +2ID+H+R+3T M +ID+H+R+2T 2880 13.33%
+Ours 4 M+2ID+H 2M+ID+2H M +H 2496 -
+N.: denotes the number of communications. ↓: reduction in the overhead of our scheme over existing schemes.
+Figure 8. Simulation results [46–50].
+In the proposed protocol, four messages— M1,M2,M3, and M4—are exchanged
+among Ui,Svr k, and MS j. Message M1contains S1,S3, and S4, where S1carries a random
+number, S3transmits the identities of Uiand MS j, and S4carries a hash value. Thus, the
+communication cost of M1isM+2ID+H=704bits. Similarly, the communication costs
+ofM2,M3and M4areM+ID+H=640bits, M+H=576bits, and M+H=576bits,
+
+--- Page 21 ---
+Sensors 2025 ,25, 6567 21 of 26
+respectively. Hence, the total communication cost of the proposed protocol is 704+640+
+576+576=2496 bits. The communication costs of the related protocols [46–50] were
+calculated using the same parameter definitions, ensuring consistent evaluation criteria
+among all the compared schemes. Their total communication overheads are 3200 bits,
+2656 bits, 4800 bits, 2816 bits, and 2880 bits, respectively. Compared to these, the total
+communication overhead of the proposed protocol is reduced by 22%,6.1% ,48.85% ,11.36% ,
+and 13.33%, respectively.
+In addition to achieving lower computational and communication costs compared
+with existing protocols, further optimization of computational efficiency remains a promis-
+ing direction. Future work will explore potential improvements, such as lightweight
+cryptographic primitives, algorithmic refinements, and hardware-assisted acceleration, to
+further reduce execution time and energy consumption, especially in large-scale WMSNs
+deployments.
+8. Experimental Study
+8.1. Simulation of Secure Communication in a Simplified WMSN Model
+To evaluate the practical feasibility of the proposed ECC-based lightweight authen-
+tication protocol, a simulation experiment was conducted on a Lenovo ThinkBook 14G7+
+laptop using MATLAB R 2024 b. The system was configured with an Intel Core i 7processor,
+16 GB RAM , and Windows 11 (64-bit) operating system.
+In this experiment, a simplified elliptic curve model was adopted to simulate the
+authentication and secure communication among three entities, namely the User, Server,
+and Medical Sensor, within a WMSN. The simulation implemented the elliptic curve
+defined as: E:y2=x3−x+188(mod 751), where the prime modulus p=751and the
+base point P= (0.376).
+In the MATLAB simulation phase, a smaller modulus was selected to simplify com-
+putation and improve execution efficiency. This setting allows for the correctness of the
+proposed protocol to be verified without affecting its general applicability. This setup
+validates the correctness of the cryptographic operations without affecting the generality of
+the protocol.
+In this simplified scenario, one user, one server, and one medical sensor were simu-
+lated. Each entity independently generated its own elliptic curve key pair, and two rounds
+of shared key establishment were performed: between the user and the server, and be-
+tween the server and the sensor. Subsequently, a sample physiological message “Heart
+rate =82 bpm” was encrypted and decrypted using the established session key to verify
+secure data transmission. The partial code implemented in MATLAB is shown in Figure 9.
+The result is shown in Figure 10.
+The results demonstrated that the proposed protocol successfully established session
+keys and correctly performed the encryption and decryption of medical data, confirming
+its feasibility in a simplified WMSN environment.
+8.2. Embedded Implementation and Communication Verification
+In order to further verify the feasibility of the proposed authentication protocol in
+resource-constrained environments, a hardware-based experimental platform was estab-
+lished, as shown in Figure 11. The implementation was carried out on an STM 32F103ZET 6
+microcontroller, which integrates an ARM 32-bit Cortex −M3MCU (STM 32F103ZET 6,
+STMicroelectronics ,Geneva ,Switzerland ) running at 72MHz, with 512KB Flash memory
+and 64KBSRAM . The ECC-based authentication and key-agreement procedures were
+implemented in C language and executed locally on the STM 32device. Wireless commu-
+
+--- Page 22 ---
+Sensors 2025 ,25, 6567 22 of 26
+nication between the sensor node and the server was achieved through an ESP-12F Wi-Fi
+module, enabling encrypted data transmission.
+Figure 9. Partial code of simulation experiment.
+For the implementation of standard ECC operations, we employed Micro ECC [ 51], a
+fast and lightweight open-source library supporting elliptic curve cryptographic computa-
+tions. In the selection of elliptic curves, SECP curves (including Secp 160r1,Secp 192r1, and
+Secp 256k1) were adopted to evaluate the security and scalability of the proposed protocol
+under different computational strengths.
+The server side was implemented on a laptop equipped with an Intel Core i7-9750H
+(2.60 GHz) processor, 32GBRAM , and Windows 10 operating system. The user terminal
+was simulated on another laptop with an Intel Core i5-8300H (2.30 GHz) processor, 16GB
+RAM , and Windows 11. In this setup, the user sends an authentication request, the medical
+sensor node performs ECC-based key generation and message authentication, and the
+server validates the request and completes the session establishment.
+This experiment corresponds to the communication model presented in Figure 1,
+where the user, medical sensor node, and server interact through secure channels. The key
+experimental parameters are listed in Table 7.
+Table 7. Description of experimental parameters.
+Parameter Description
+Operating system Windows 10/11
+Cryptographic library Micro-ECC
+communication module ESP-12F
+Elliptic curves Secp160r1, Secp192r1, Secp256k1
+Hash function SHA-256
+Programming language C (C Free 5)/Python 3.7
+
+--- Page 23 ---
+Sensors 2025 ,25, 6567 23 of 26
+Figure 10. Simulation experiment results.
+Figure 11. Experimental platform. Composed of five sensor nodes and a laptop.
+9. Conclusions
+This paper reviews and analyzes the existing authentication protocols in WMSNs,
+and identifies that current research generally overlooks critical threats such as internal
+privileged attacks and ESL attacks. A security analysis of the protocol proposed by Wang
+et al. [ 18] reveals that it fails to resist ESL attacks and gateway impersonation attacks. To
+
+--- Page 24 ---
+Sensors 2025 ,25, 6567 24 of 26
+address these issues, this paper proposes a three-factor authentication protocol based on
+Elliptic Curve Cryptography. The proposed protocol enables secure registration, mutual
+authentication, and key agreement between mobile devices and sensor nodes over public
+channels, thereby enhancing both the security and flexibility of the protocol. Further-
+more, the protocol’s security is formally proven under the ROR, and its correctness is
+automatically verified using the ProVerif tool. The results demonstrate that the protocol
+can effectively defend against multiple threats, including ESL attacks and gateway im-
+personation attacks. Performance evaluation shows that, compared with some existing
+schemes, the proposed protocol is more lightweight in terms of computation and com-
+munication overhead, achieving improved overall efficiency while ensuring security in
+resource-constrained WMSNs environments. The proposed protocol can be effectively
+applied to secure data transmission and user authentication in wireless medical sensor
+networks and other IoT environments.
+With the rapid advancement of quantum computing, traditional cryptographic
+schemes, including those widely deployed in IoT authentication and key agreement sys-
+tems, may encounter serious security challenges. Quantum algorithms such as Shor’s
+algorithm have the potential to compromise classical cryptographic primitives like RSA
+and ECC, thus threatening the security foundation of current IoT communications. Future
+research should focus on integrating quantum-resistant cryptographic techniques, such
+as lattice-based or code-based cryptography, into IoT authentication protocols to ensure
+long-term resilience in the post-quantum era. In addition, the incorporation of blockchain
+technology can further enhance decentralized trust management and data integrity in
+IoT-based medical systems. Moreover, exploring the combination of machine learning or ar-
+tificial intelligence technologies may enable dynamic adaptation to diverse attack strategies
+and improve the overall security intelligence of wireless medical sensor networks.
+Author Contributions: Conceptualization, K.M.; methodology, Y.S.; software, J.C.; validation, S.W.;
+formal analysis, Y.S.; investigation, Y.Z.; resources, Y.S.; data curation, Y.Z; writing—original draft
+preparation, K.M.; writing—review and editing, K.M.; supervision, J.C.; funding acquisition, Y.S. and
+K.M. All authors have read and agreed to the published version of the manuscript.
+Funding: This research was funded by Yunnan Minzu University and Chengdu University of
+Information Technology, with funding numbers of 101120250000073 and KYTZ2023017 respectively.
+APC is funded by Yunnan Minzu University https://www.ymu.edu.cn (accessed on 10 September
+2025).
+Institutional Review Board Statement: Not applicable.
+Informed Consent Statement: Not applicable.
+Data Availability Statement: Data are contained within the article. The original contributions pre-
+sented in this study are included in the article. Further inquiries can be directed to the corresponding
+author.
+Acknowledgments: The authors would like to thank Wei Wang from Chengdu University of Infor-
+mation Technology for providing funding support to this work.
+Conflicts of Interest: The funders had no role in the design of the study; in the collection, analyses,
+or interpretation of data; in the writing of the manuscript; or in the decision to publish the results.
+References
+1. Thakur, G.; Prajapat, S.; Kumar, P .; Das, A.K.; Shetty, S. An efficient lightweight provably secure authentication protocol for
+patient monitoring using wireless medical sensor networks. IEEE Access 2023 ,11, 114662–114679. [CrossRef]
+2. Alladi, T.; Chamola, V .; Naren. HARCI: A two-way authentication protocol for three entity healthcare IoT networks. IEEE J. Sel.
+Areas Commun. 2020 ,39, 361–369. [CrossRef]
+
+--- Page 25 ---
+Sensors 2025 ,25, 6567 25 of 26
+3. Alzahrani, B.A.; Irshad, A.; Albeshri, A.; Alsubhi, K. A provably secure and lightweight patient-healthcare authentication
+protocol in wireless body area networks. Wirel. Pers. Commun. 2021 ,117, 47–69. [CrossRef]
+4. Kenyeres, M.; Kenyeres, J.; Hassankhani Dolatabadi, S. Distributed consensus gossip-based data fusion for suppressing incorrect
+sensor readings in wireless sensor networks. J. Low Power Electron. Appl. 2025 ,15, 6. [CrossRef]
+5. Ahmad, R.; Wazirali, R.; Abu-Ain, T. Machine learning for wireless sensor networks security: An overview of challenges and
+issues. Sensors 2022 ,22, 4730. [CrossRef] [PubMed]
+6. Dewangan, K.; Mishra, M.; Dewangan, N.K. A review: A new authentication protocol for real-time healthcare monitoring system.
+Ir. J. Med. Sci. (1971-) 2021 ,190, 927–932. [CrossRef] [PubMed]
+7. Mamdouh, M.; Awad, A.I.; Khalaf, A.A.; Hamed, H.F. Authentication and identity management of IoHT devices: Achievements,
+challenges, and future directions. Comput. Secur. 2021 ,111, 102491. [CrossRef]
+8. Tan, J.; Jin, H.; Zhang, H.; Zhang, Y.; Chang, D.; Liu, X.; Zhang, H. A survey: When moving target defense meets game theory.
+Comput. Sci. Rev. 2023 ,48, 100544. [CrossRef]
+9. Wang, H.; Cheng, X.; Wu, H.; Luo, X.; Ma, B.; Zong, H.; Zhang, J.; Wang, J. A GAN-based anti-forensics method by modifying the
+quantization table in JPEG header file. J. Vis. Commun. Image Represent. 2025 ,110, 104462. [CrossRef]
+10. Lin, Y.; Xie, Z.; Chen, T.; Cheng, X.; Wen, H. Image privacy protection scheme based on high-quality reconstruction DCT
+compression and nonlinear dynamics. Expert Syst. Appl. 2024 ,257, 124891. [CrossRef]
+11. Lee, J.; Oh, J.; Park, Y. A secure and anonymous authentication protocol based on three-factor wireless medical sensor networks.
+Electronics 2023 ,12, 1368. [CrossRef]
+12. Wang, Y.; Liu, W.; Li, B. An improved authentication protocol for smart healthcare system using wireless medical sensor network.
+IEEE Access 2021 ,9, 105101–105117. [CrossRef]
+13. Kim, K.; Ryu, J.; Lee, Y.; Won, D. An improved lightweight user authentication scheme for the internet of medical things. Sensors
+2023 ,23, 1122. [CrossRef]
+14. Ali, R.; Pal, A.K.; Kumari, S.; Sangaiah, A.K.; Li, X.; Wu, F. An enhanced three factor based authentication protocol using wireless
+medical sensor networks for healthcare monitoring. J. Ambient. Intell. Humaniz. Comput. 2024 , 15, 1165–1186. [CrossRef]
+15. Chen, C.; Guo, H.; Wu, Y.; Gao, Y.; Liu, J. A novel two-factor multi-gateway authentication protocol for WSNs. Ad Hoc Netw.
+2023 ,141, 103089. [CrossRef]
+16. Kumar, C.M.; Dwivedi, S.K.; Brindha, M.; Al-Shehari, T.; Alfakih, T.; Alsalman, H.; Amin, R. REPACA: Robust ECC based
+privacy-controlled mutual authentication and session key sharing protocol in coalmines application with provable security.
+Peer-to-Peer Netw. Appl. 2024 ,17, 4264–4285. [CrossRef]
+17. Wazid, M.; Das, A.K.; Kumar, N.; Alazab, M. Designing authenticated key management scheme in 6G-enabled network in a box
+deployed for industrial applications. IEEE Trans. Ind. Inform. 2020 ,17, 7174–7184. [CrossRef]
+18. Wang, C.; Wang, D.; Duan, Y.; Tao, X. Secure and lightweight user authentication scheme for cloud-assisted Internet of Things.
+IEEE Trans. Inf. Forensics Secur. 2023 ,18, 2961–2976. [CrossRef]
+19. Sureshkumar, V .; Amin, R.; Vijaykumar, V .; Sekar, S.R. Robust secure communication protocol for smart healthcare system with
+FPGA implementation. Future Gener. Comput. Syst. 2019 ,100, 938–951. [CrossRef]
+20. Wang, X.; Teng, Y.; Chi, Y.; Hu, H. A robust and anonymous three-factor authentication scheme based ecc for smart home
+environments. Symmetry 2022 ,14, 2394. [CrossRef]
+21. Wang, D.; Wang, P . Two Birds with One Stone: Two-Factor Authentication with Security Beyond Conventional Bound. IEEE
+Trans. Dependable Secur. Comput. 2018 ,15, 708–722. [CrossRef]
+22. Abdalla, M.; Fouque, P .A.; Pointcheval, D. Password-based authenticated key exchange in the three-party setting. In Proceedings
+of the Public Key Cryptography-PKC 2005: 8th International Workshop on Theory and Practice in Public Key Cryptography, Les
+Diablerets, Switzerland, 23–26 January 2005; Proceedings 8; Springer: Berlin/Heidelberg, Germany, 2005; pp. 65–84.
+23. Jiang, Q.; Khan, M.K.; Lu, X.; Ma, J.; He, D. A privacy preserving three-factor authentication protocol for e-health clouds. J.
+Supercomput. 2016 ,72, 3826–3849. [CrossRef]
+24. Minahil; Ayub, M.F.; Mahmood, K.; Kumari, S.; Sangaiah, A.K. Lightweight authentication protocol for e-health clouds in
+IoT-based applications through 5G technology. Digit. Commun. Netw. 2021 ,7, 235–244. [CrossRef]
+25. Peralta-Ochoa, A.M.; Chaca-Asmal, P .A.; Guerrero-Vásquez, L.F.; Ordoñez-Ordoñez, J.O.; Coronel-González, E.J. Smart healthcare
+applications over 5G networks: A systematic review. Appl. Sci. 2023 ,13, 1469. [CrossRef]
+26. Liu, C.H.; Chung, Y.F. Secure user authentication scheme for wireless healthcare sensor networks. Comput. Electr. Eng. 2017 ,
+59, 250–261. [CrossRef]
+27. Challa, S.; Das, A.K.; Odelu, V .; Kumar, N.; Kumari, S.; Khan, M.K.; Vasilakos, A.V . An efficient ECC-based provably secure
+three-factor user authentication and key agreement protocol for wireless healthcare sensor networks. Comput. Electr. Eng. 2018 ,
+69, 534–554. [CrossRef]
+28. Narwal, B.; Mohapatra, A.K. A survey on security and authentication in wireless body area networks. J. Syst. Archit. 2021 ,
+113, 101883. [CrossRef]
+
+--- Page 26 ---
+Sensors 2025 ,25, 6567 26 of 26
+29. Wang, Q.; Wang, D. Understanding failures in security proofs of multi-factor authentication for mobile devices. IEEE Trans. Inf.
+Forensics Secur. 2022 ,18, 597–612. [CrossRef]
+30. Dhillon, P .K.; Kalra, S. Multi-factor user authentication scheme for IoT-based healthcare services. J. Reliab. Intell. Environ. 2018 ,
+4, 141–160. [CrossRef]
+31. Azrour, M.; Mabrouki, J.; Guezzaz, A.; Farhaoui, Y. New enhanced authentication protocol for internet of things. Big Data Min.
+Anal. 2021 ,4, 1–9. [CrossRef]
+32. Mousavi, S.K.; Ghaffari, A.; Besharat, S.; Afshari, H. Security of internet of things based on cryptographic algorithms: A survey.
+Wirel. Netw. 2021 ,27, 1515–1555. [CrossRef]
+33. Feng, Q.; He, D.; Zeadally, S.; Wang, H. Anonymous biometrics-based authentication scheme with key distribution for mobile
+multi-server environment. Future Gener. Comput. Syst. 2018 ,84, 239–251. [CrossRef]
+34. Li, X.; Ibrahim, M.H.; Kumari, S.; Sangaiah, A.K.; Gupta, V .; Choo, K.K.R. Anonymous mutual authentication and key agreement
+scheme for wearable sensors in wireless body area networks. Comput. Netw. 2017 ,129, 429–443. [CrossRef]
+35. Koya, A.M.; Deepthi, P . Anonymous hybrid mutual authentication and key agreement scheme for wireless body area network.
+Comput. Netw. 2018 ,140, 138–151. [CrossRef]
+36. Ryu, H.; Kim, H. Privacy-preserving authentication protocol for wireless body area networks in healthcare applications. Healthcare
+2021 ,9, 1114. [CrossRef] [PubMed]
+37. Roy, S.; Chatterjee, S.; Chattopadhyay, S.; Gupta, A.K. A biometrics-based robust and secure user authentication protocol for
+e-healthcare service. In Proceedings of the 2016 International Conference on Advances in Computing, Communications and
+Informatics (ICACCI), Jaipur, India, 21–24 September 2016; pp. 638–644.
+38. Gao, S.; Ding, S.; Ho-Ching Iu, H.; Erkan, U.; Toktas, A.; Simsek, C.; Wu, R.; Xu, X.; Cao, Y.; Mou, J. A three-dimensional
+memristor-based hyperchaotic map for pseudorandom number generation and multi-image encryption. Chaos 2025 ,35. [CrossRef]
+39. Gao, S.; Zhang, Z.; Li, Q.; Ding, S.; Iu, H.H.C.; Cao, Y.; Xu, X.; Wang, C.; Mou, J. Encrypt a Story: A Video Segment Encryption
+Method Based on the Discrete Sinusoidal Memristive Rulkov Neuron. IEEE Trans. Dependable Secur. Comput. 2025 , 1–15.
+[CrossRef]
+40. Thousands of Servers Password and Sensitive Information. 2018. Available online: www.solidot.org (accessed on 10 September
+2025).
+41. Dolev, D.; Yao, A. On the security of public key protocols. IEEE Trans. Inf. Theory 1983 ,29, 198–208. [CrossRef]
+42. Wang, D.; Cheng, H.; Wang, P .; Huang, X.; Jian, G. Zipf’s law in passwords. IEEE Trans. Inf. Forensics Secur. 2017 ,12, 2776–2791.
+[CrossRef]
+43. Wang, C.; Wang, D.; Tu, Y.; Xu, G.; Wang, H. Understanding node capture attacks in user authentication schemes for wireless
+sensor networks. IEEE Trans. Dependable Secur. Comput. 2020 ,19, 507–523. [CrossRef]
+44. Wazid, M.; Das, A.K.; Odelu, V .; Kumar, N.; Conti, M.; Jo, M. Design of secure user authenticated key management protocol for
+generic IoT networks. IEEE Internet Things J. 2017 ,5, 269–282. [CrossRef]
+45. Mo, J.; Chen, H. A lightweight secure user authentication and key agreement protocol for wireless sensor networks. Secur.
+Commun. Netw. 2019 ,2019 , 2136506. [CrossRef]
+46. Li, X.; Niu, J.; Bhuiyan, M.Z.A.; Wu, F.; Karuppiah, M.; Kumari, S. A robust ECC-based provable secure authentication protocol
+with privacy preserving for industrial Internet of Things. IEEE Trans. Ind. Inform. 2017 ,14, 3599–3609. [CrossRef]
+47. Srinivas, J.; Das, A.K.; Wazid, M.; Vasilakos, A.V . Designing secure user authentication protocol for big data collection in IoT-based
+intelligent transportation system. IEEE Internet Things J. 2020 ,8, 7727–7744. [CrossRef]
+48. Huang, W. ECC-based three-factor authentication and key agreement scheme for wireless sensor networks. Sci. Rep. 2024 ,
+14, 1787. [CrossRef]
+49. Dai, C.; Xu, Z. A secure three-factor authentication scheme for multi-gateway wireless sensor networks based on elliptic curve
+cryptography. Ad Hoc Netw. 2022 ,127, 102768. [CrossRef]
+50. Sutrala, A.K.; Obaidat, M.S.; Saha, S.; Das, A.K.; Alazab, M.; Park, Y. Authenticated key agreement scheme with user anonymity
+and untraceability for 5G-enabled softwarized industrial cyber-physical systems. IEEE Trans. Intell. Transp. Syst. 2021 ,
+23, 2316–2330. [CrossRef]
+51. Mackay, K. Micro-ECC Source Code. 2023. Available online: https://github.com/kmackay/micro-ecc (accessed on 10 September
+2025).
+Disclaimer/Publisher’s Note: The statements, opinions and data contained in all publications are solely those of the individual
+author(s) and contributor(s) and not of MDPI and/or the editor(s). MDPI and/or the editor(s) disclaim responsibility for any injury to
+people or property resulting from any ideas, methods, instructions or products referred to in the content.

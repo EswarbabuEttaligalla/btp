@@ -1,0 +1,1938 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>ECC Auth - Smartphone</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            padding: 20px;
+            overflow: hidden;
+        }
+
+        .phone-frame {
+            width: 380px;
+            height: 750px;
+            background: #1a1a2e;
+            border-radius: 40px;
+            border: 3px solid #333;
+            overflow: hidden;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.5), 0 0 40px rgba(100, 100, 255, 0.1);
+            position: relative;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .phone-notch {
+            width: 150px;
+            height: 25px;
+            background: #000;
+            border-radius: 0 0 15px 15px;
+            margin: 0 auto;
+            position: relative;
+            z-index: 10;
+            flex-shrink: 0;
+        }
+
+        .phone-screen {
+            padding: 10px 20px 30px;
+            flex: 1;
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+
+        /* Minimal scrollbar styling */
+        .phone-screen::-webkit-scrollbar {
+            width: 4px;
+        }
+
+        .phone-screen::-webkit-scrollbar-track {
+            background: rgba(0, 0, 0, 0.1);
+            border-radius: 2px;
+        }
+
+        .phone-screen::-webkit-scrollbar-thumb {
+            background: rgba(124, 124, 255, 0.5);
+            border-radius: 2px;
+        }
+
+        .phone-screen::-webkit-scrollbar-thumb:hover {
+            background: rgba(124, 124, 255, 0.8);
+        }
+
+        .status-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 5px 5px 10px;
+            color: #888;
+            font-size: 12px;
+        }
+
+        .app-header {
+            text-align: center;
+            padding: 10px 0 20px;
+        }
+
+        .app-header h1 {
+            color: #fff;
+            font-size: 20px;
+            font-weight: 600;
+        }
+
+        .app-header .subtitle {
+            color: #7c7cff;
+            font-size: 11px;
+            margin-top: 4px;
+            letter-spacing: 1px;
+        }
+
+        /* Auth Forms */
+        .auth-container { display: block; }
+        .auth-container.hidden { display: none; }
+
+        .tab-buttons {
+            display: flex;
+            gap: 0;
+            margin-bottom: 20px;
+            border-radius: 12px;
+            overflow: hidden;
+            border: 1px solid #333;
+        }
+
+        .tab-btn {
+            flex: 1;
+            padding: 12px;
+            border: none;
+            background: #16213e;
+            color: #888;
+            font-size: 14px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+
+        .tab-btn.active {
+            background: #4a47a3;
+            color: #fff;
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+
+        .form-group label {
+            color: #aaa;
+            font-size: 12px;
+            display: block;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .form-group input {
+            width: 100%;
+            padding: 12px 15px;
+            background: #16213e;
+            border: 1px solid #333;
+            border-radius: 10px;
+            color: #fff;
+            font-size: 15px;
+            outline: none;
+            transition: border-color 0.3s;
+        }
+
+        .form-group input:focus {
+            border-color: #4a47a3;
+        }
+
+        .submit-btn {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, #4a47a3, #7c7cff);
+            border: none;
+            border-radius: 12px;
+            color: #fff;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            margin-top: 10px;
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .submit-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(74, 71, 163, 0.4);
+        }
+
+        .submit-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .message {
+            padding: 10px 14px;
+            border-radius: 8px;
+            margin-top: 10px;
+            font-size: 13px;
+            display: none;
+        }
+
+        .message.success {
+            background: rgba(46, 213, 115, 0.15);
+            border: 1px solid #2ed573;
+            color: #2ed573;
+            display: block;
+        }
+
+        .message.error {
+            background: rgba(255, 71, 87, 0.15);
+            border: 1px solid #ff4757;
+            color: #ff4757;
+            display: block;
+        }
+
+        /* Dashboard Container */
+        .dashboard-container { display: none; }
+        .dashboard-container.visible { display: block; }
+
+        .welcome-text {
+            color: #fff;
+            font-size: 18px;
+            margin-bottom: 5px;
+        }
+
+        .welcome-sub {
+            color: #7c7cff;
+            font-size: 12px;
+            margin-bottom: 20px;
+        }
+
+        .section-title {
+            color: #aaa;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            margin-bottom: 12px;
+        }
+
+        .sensor-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+
+        .sensor-card {
+            background: #16213e;
+            border: 1px solid #333;
+            border-radius: 14px;
+            padding: 16px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .sensor-card:hover {
+            border-color: #4a47a3;
+            transform: translateY(-3px);
+            box-shadow: 0 5px 15px rgba(74, 71, 163, 0.2);
+        }
+
+        .sensor-card.active {
+            border-color: #7c7cff;
+            background: #1e2a4a;
+        }
+
+        .sensor-icon {
+            font-size: 32px;
+            margin-bottom: 8px;
+        }
+
+        .sensor-name {
+            color: #fff;
+            font-size: 12px;
+            font-weight: 500;
+        }
+
+        .sensor-status {
+            color: #888;
+            font-size: 10px;
+            margin-top: 4px;
+        }
+
+        .connect-btn {
+            width: 100%;
+            padding: 14px;
+            background: linear-gradient(135deg, #2ed573, #7bed9f);
+            border: none;
+            border-radius: 12px;
+            color: #1a1a2e;
+            font-size: 14px;
+            font-weight: 700;
+            cursor: pointer;
+            margin-top: 5px;
+            transition: all 0.3s;
+        }
+
+        .connect-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 20px rgba(46, 213, 115, 0.3);
+        }
+
+        .connect-btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* Results Section */
+        .result-section {
+            display: none;
+            margin-top: 15px;
+        }
+
+        .result-section.visible { display: block; }
+
+        .result-card {
+            background: #16213e;
+            border: 1px solid #333;
+            border-radius: 14px;
+            padding: 16px;
+            margin-bottom: 12px;
+        }
+
+        .result-card .label {
+            color: #888;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 6px;
+        }
+
+        .result-card .value {
+            color: #fff;
+            font-size: 28px;
+            font-weight: 700;
+        }
+
+        .result-card .unit {
+            color: #7c7cff;
+            font-size: 14px;
+            margin-left: 5px;
+        }
+
+        .result-card .encrypted-preview {
+            color: #ff6b6b;
+            font-size: 10px;
+            font-family: 'Courier New', monospace;
+            word-break: break-all;
+            margin-top: 8px;
+            padding: 8px;
+            background: rgba(255, 107, 107, 0.1);
+            border-radius: 6px;
+        }
+
+        .result-card .session-key-preview {
+            color: #2ed573;
+            font-size: 10px;
+            font-family: 'Courier New', monospace;
+            word-break: break-all;
+            margin-top: 8px;
+            padding: 8px;
+            background: rgba(46, 213, 115, 0.1);
+            border-radius: 6px;
+        }
+
+        .protocol-badge {
+            display: inline-block;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 10px;
+            font-weight: 600;
+            margin-top: 8px;
+        }
+
+        .protocol-badge.secure {
+            background: rgba(46, 213, 115, 0.2);
+            color: #2ed573;
+            border: 1px solid #2ed573;
+        }
+
+        .duration-text {
+            color: #888;
+            font-size: 11px;
+            margin-top: 8px;
+        }
+
+        .logout-btn {
+            width: 100%;
+            padding: 12px;
+            background: transparent;
+            border: 1px solid #ff4757;
+            border-radius: 10px;
+            color: #ff4757;
+            font-size: 13px;
+            cursor: pointer;
+            margin-top: 15px;
+            transition: all 0.3s;
+        }
+
+        .logout-btn:hover {
+            background: rgba(255, 71, 87, 0.1);
+        }
+
+        .change-password-btn {
+            width: 100%;
+            padding: 12px;
+            background: transparent;
+            border: 1px solid #7c7cff;
+            border-radius: 10px;
+            color: #7c7cff;
+            font-size: 13px;
+            cursor: pointer;
+            margin-top: 10px;
+            transition: all 0.3s;
+        }
+
+        .change-password-btn:hover {
+            background: rgba(124, 124, 255, 0.1);
+        }
+
+        .change-password-section {
+            display: none;
+            margin-top: 15px;
+            padding: 15px;
+            background: #16213e;
+            border: 1px solid #333;
+            border-radius: 12px;
+        }
+
+        .change-password-section.visible {
+            display: block;
+        }
+
+        .section-header {
+            color: #fff;
+            font-size: 14px;
+            margin-bottom: 12px;
+            font-weight: 600;
+        }
+
+        .loading-spinner {
+            display: none;
+            text-align: center;
+            padding: 30px;
+        }
+
+        .loading-spinner.visible { display: block; }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid #333;
+            border-top: 3px solid #7c7cff;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 10px;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading-text {
+            color: #7c7cff;
+            font-size: 13px;
+        }
+
+        .hash-info {
+            margin-top: 12px;
+            padding: 10px;
+            background: #16213e;
+            border-radius: 8px;
+            border: 1px solid #333;
+        }
+
+        .hash-info .hash-label {
+            color: #888;
+            font-size: 10px;
+            text-transform: uppercase;
+        }
+
+        .hash-info .hash-value {
+            color: #ffa502;
+            font-size: 10px;
+            font-family: 'Courier New', monospace;
+            word-break: break-all;
+            margin-top: 3px;
+        }
+
+        .monitor-link {
+            text-align: center;
+            margin-top: 15px;
+        }
+
+        .monitor-link a {
+            color: #7c7cff;
+            font-size: 11px;
+            text-decoration: none;
+        }
+
+        .monitor-link a:hover {
+            text-decoration: underline;
+        }
+
+        /* Clarity + responsiveness overrides */
+        :root {
+            --ui-bg-main: #0f172a;
+            --ui-bg-surface: #13213c;
+            --ui-border: #304062;
+            --ui-text: #f8fafc;
+            --ui-text-sub: #94a3b8;
+            --ui-accent: #38bdf8;
+            --ui-success: #34d399;
+            --ui-danger: #fb7185;
+            --ui-warn: #f59e0b;
+        }
+
+        body {
+            background: radial-gradient(circle at 20% 20%, #1e3a8a 0%, #0f172a 45%, #020617 100%);
+            overflow-x: hidden;
+        }
+
+        .phone-frame {
+            width: min(380px, 100%);
+            border: 2px solid #22314d;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45), 0 0 30px rgba(56, 189, 248, 0.15);
+        }
+
+        .app-header .subtitle,
+        .welcome-sub,
+        .monitor-link a,
+        .loading-text,
+        .change-password-btn {
+            color: var(--ui-accent);
+        }
+
+        .tab-btn.active,
+        .submit-btn {
+            background: linear-gradient(135deg, #0369a1, #0ea5e9);
+        }
+
+        .tab-buttons,
+        .sensor-card,
+        .result-card,
+        .hash-info,
+        .change-password-section,
+        .form-group input {
+            border-color: var(--ui-border);
+        }
+
+        .sensor-card,
+        .result-card,
+        .hash-info,
+        .change-password-section,
+        .form-group input {
+            background: var(--ui-bg-surface);
+        }
+
+        .result-card .value,
+        .welcome-text,
+        .app-header h1 {
+            color: var(--ui-text);
+        }
+
+        .section-title,
+        .result-card .label,
+        .duration-text,
+        .sensor-status,
+        .status-bar,
+        .hash-info .hash-label,
+        .form-group label {
+            color: var(--ui-text-sub);
+        }
+
+        .hash-info .hash-value {
+            color: var(--ui-warn);
+        }
+
+        .message.success {
+            border-color: var(--ui-success);
+            color: var(--ui-success);
+        }
+
+        .message.error {
+            border-color: var(--ui-danger);
+            color: var(--ui-danger);
+        }
+
+        .pipeline-card {
+            margin-top: 12px;
+        }
+
+        .pipeline-track {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(120px, 1fr));
+            gap: 10px;
+            overflow-x: auto;
+            padding-bottom: 6px;
+        }
+
+        .pipeline-step {
+            position: relative;
+            background: #0f1b35;
+            border: 1px solid var(--ui-border);
+            border-radius: 10px;
+            padding: 10px;
+            min-height: 86px;
+        }
+
+        .pipeline-step::after {
+            content: '→';
+            position: absolute;
+            right: -10px;
+            top: 36px;
+            color: var(--ui-accent);
+            font-weight: 700;
+        }
+
+        .pipeline-step:last-child::after {
+            content: '';
+        }
+
+        .pipeline-step .p-title {
+            color: var(--ui-accent);
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.7px;
+            margin-bottom: 4px;
+        }
+
+        .pipeline-step .p-value {
+            color: var(--ui-text);
+            font-size: 11px;
+            font-weight: 700;
+            line-height: 1.35;
+            word-break: break-word;
+            overflow-wrap: anywhere;
+        }
+
+        .pipeline-step[data-tip]:hover::before {
+            content: attr(data-tip);
+            position: absolute;
+            left: 0;
+            bottom: calc(100% + 8px);
+            background: #0b1223;
+            border: 1px solid var(--ui-border);
+            color: #e2e8f0;
+            font-size: 11px;
+            line-height: 1.35;
+            border-radius: 8px;
+            padding: 8px;
+            width: 220px;
+            z-index: 20;
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+        }
+
+        .pipeline-detail {
+            margin-top: 10px;
+            background: #0b1223;
+            border: 1px solid var(--ui-border);
+            border-radius: 8px;
+            padding: 10px;
+        }
+
+        .pipeline-detail .title {
+            color: var(--ui-accent);
+            font-size: 11px;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.7px;
+        }
+
+        .pipeline-detail .full-value,
+        .pipeline-detail .full-details {
+            color: #dbeafe;
+            font-size: 11px;
+            line-height: 1.35;
+            overflow-wrap: anywhere;
+        }
+
+        .pipeline-detail .full-value {
+            margin-bottom: 6px;
+        }
+
+        @media (max-width: 480px) {
+            body {
+                padding: 0;
+            }
+
+            .phone-frame {
+                width: 100%;
+                height: 100vh;
+                border-radius: 0;
+                border: 0;
+            }
+
+            .phone-notch {
+                display: none;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<div class="phone-frame">
+    <div class="phone-notch"></div>
+    <div class="phone-screen">
+        <div class="status-bar">
+            <span>🔒 ECC Secure</span>
+            <span id="currentTime"></span>
+            <span>📶 100%</span>
+        </div>
+
+        <div class="app-header">
+            <h1>🏥 MedSecure</h1>
+            <div class="subtitle">ECC-BASED SECURE HEALTH MONITOR</div>
+        </div>
+
+        <!-- Auth Section -->
+        <div class="auth-container" id="authContainer">
+            <div class="tab-buttons">
+                <button class="tab-btn active" onclick="switchTab('login')">Login</button>
+                <button class="tab-btn" onclick="switchTab('signup')">Sign Up</button>
+            </div>
+
+            <!-- Login Form -->
+            <div id="loginForm">
+                <div class="form-group">
+                    <label for="loginUsername">Username</label>
+                    <input type="text" id="loginUsername" placeholder="Enter username" autocomplete="off" aria-label="Login username">
+                </div>
+                <div class="form-group">
+                    <label for="loginPassword">Password</label>
+                    <input type="password" id="loginPassword" placeholder="Enter password" aria-label="Login password">
+                </div>
+                <button class="submit-btn" onclick="handleLogin()">🔐 Secure Login</button>
+                <div class="message" id="loginMessage"></div>
+                <div class="hash-info" id="loginHashInfo" style="display:none">
+                    <div class="hash-label">SHA-256 Password Hash Comparison</div>
+                    <div class="hash-value" id="loginHashValue"></div>
+                </div>
+                <div id="recoverySection" style="display:none; margin-top:15px; text-align:left;">
+                    <button class="submit-btn" onclick="requestRecoveryToken()" style="background: linear-gradient(135deg, #f59e0b, #f97316);">
+                        🔐 Request Recovery Token
+                    </button>
+                    <div class="form-group" style="margin-top:10px;">
+                        <label for="recoveryToken">Recovery Token</label>
+                        <input type="text" id="recoveryToken" placeholder="Paste secure token" aria-label="Recovery token">
+                    </div>
+                    <div class="form-group">
+                        <label for="recoveryNewPassword">New Password</label>
+                        <input type="password" id="recoveryNewPassword" placeholder="New password" aria-label="Recovery new password">
+                    </div>
+                    <button class="submit-btn" onclick="completeRecoveryReset()" style="background: linear-gradient(135deg, #0891b2, #0e7490);">
+                        ✅ Reset Password With Token
+                    </button>
+                    <div class="hash-info" id="recoveryDebugToken" style="display:none; margin-top:10px;">
+                        <div class="hash-label">Simulated Secure Channel Token (Dev Mode)</div>
+                        <div class="hash-value" id="recoveryDebugTokenValue"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Signup Form -->
+            <div id="signupForm" style="display:none;">
+                <div class="form-group">
+                    <label for="signupUsername">Username</label>
+                    <input type="text" id="signupUsername" placeholder="Choose username" autocomplete="off" aria-label="Sign up username">
+                </div>
+                <div class="form-group">
+                    <label for="signupEmail">Email Address <span style="color:#ff4757">*</span> (Required - must be verified)</label>
+                    <input type="email" id="signupEmail" placeholder="name@example.com" autocomplete="off" aria-label="Recovery email" required>
+                </div>
+                <div id="emailVerifySection">
+                    <button class="submit-btn" onclick="sendSignupEmailCode()" style="background:linear-gradient(135deg,#0891b2,#0e7490);margin-bottom:8px;">
+                        📧 Send Verification Code
+                    </button>
+                    <div id="emailCodeSection" style="display:none;">
+                        <div class="form-group" style="margin-bottom:8px;">
+                            <label for="signupEmailCode">Enter 6-digit code sent to email</label>
+                            <input type="text" id="signupEmailCode" placeholder="Enter 6-digit code" maxlength="6"
+                                style="letter-spacing:4px;text-align:center;">
+                        </div>
+                        <button class="submit-btn" onclick="verifySignupEmailCode()" style="background:linear-gradient(135deg,#059669,#10b981);margin-bottom:8px;padding:10px;font-size:13px;">
+                            ✅ Verify Email Code
+                        </button>
+                    </div>
+                    <div id="emailVerifyStatus" style="font-size:11px;color:#94a3b8;margin-bottom:10px;"></div>
+                </div>
+                <div class="form-group">
+                    <label for="signupPassword">Password</label>
+                    <input type="password" id="signupPassword" placeholder="Choose password" aria-label="Sign up password">
+                </div>
+                <div class="form-group">
+                    <label for="signupConfirm">Confirm Password</label>
+                    <input type="password" id="signupConfirm" placeholder="Confirm password" aria-label="Confirm sign up password">
+                </div>
+                <button class="submit-btn" id="signupSubmitBtn" onclick="handleSignup()" disabled>📝 Create Account (verify email first)</button>
+                <div class="message" id="signupMessage"></div>
+                <div class="hash-info" id="signupHashInfo" style="display:none">
+                    <div class="hash-label">SHA-256 Password Hash (Stored)</div>
+                    <div class="hash-value" id="signupHashValue"></div>
+                </div>
+            </div>
+
+            {% if monitor_enabled %}
+            <div class="monitor-link">
+                <a href="{{ request.scheme }}://{{ host_name }}:{{ monitor_port }}" target="_blank">📊 Open Protocol Monitor Dashboard →</a>
+            </div>
+            {% endif %}
+
+        </div>
+
+        <!-- Dashboard Section -->
+        <div class="dashboard-container" id="dashboardContainer">
+            <div class="welcome-text" id="welcomeText">Welcome back!</div>
+            <div class="welcome-sub">Select a medical sensor to initiate secure connection</div>
+
+            <div class="section-title">Available Sensors</div>
+            <div class="sensor-grid" id="sensorGrid"></div>
+
+            <button class="connect-btn" id="connectBtn" onclick="executeSensorProtocol()" disabled>
+                🔗 Initiate Secure Connection
+            </button>
+
+            <!-- Loading -->
+            <div class="loading-spinner" id="loadingSpinner">
+                <div class="spinner"></div>
+                <div class="loading-text">Executing Hybrid ECC + PQC Protocol...</div>
+                <div class="loading-text" style="font-size:10px; color:#888; margin-top:5px;">
+                    Generating ECC and PQC secrets, deriving hybrid key, encrypting data...
+                </div>
+            </div>
+
+            <!-- Results -->
+            <div class="result-section" id="resultSection">
+                <div class="section-title">Decrypted Sensor Data</div>
+
+                <div class="result-card">
+                    <div class="label" id="resultSensorType">Sensor Reading</div>
+                    <div>
+                        <span class="value" id="resultValue">--</span>
+                        <span class="unit" id="resultUnit"></span>
+                    </div>
+                    <div class="protocol-badge secure">✓ Securely Transmitted via ECC Protocol</div>
+                    <div class="duration-text" id="resultDuration"></div>
+                </div>
+
+                <div class="result-card">
+                    <div class="label">Session Key (Preview)</div>
+                    <div class="session-key-preview" id="resultSessionKey"></div>
+                </div>
+
+                <div class="result-card">
+                    <div class="label">Encrypted Ciphertext (Preview)</div>
+                    <div class="encrypted-preview" id="resultEncrypted"></div>
+                </div>
+
+                <div class="result-card">
+                    <div class="label">📋 Before Decryption - SHA-256 Hash</div>
+                    <div class="encrypted-preview" id="resultEncryptedHash"></div>
+                </div>
+
+                <div class="result-card">
+                    <div class="label">✅ After Decryption - SHA-256 Hash</div>
+                    <div class="session-key-preview" id="resultDecryptedHash"></div>
+                </div>
+
+                <div class="result-card pipeline-card">
+                    <div class="label">Protocol Pipeline Summary (Hover each step)</div>
+                    <div class="pipeline-track" id="resultPipeline"></div>
+                    <div class="pipeline-detail" id="resultPipelineDetail">
+                        <div class="title">Step Details</div>
+                        <div class="full-value">Tap any step to see full value</div>
+                        <div class="full-details"></div>
+                    </div>
+                </div>
+
+                <div class="result-card">
+                    <div class="label">Hybrid Security Insights</div>
+                    <div class="session-key-preview" id="resultHybridMeta">Hybrid mode active</div>
+                    <div class="duration-text" id="resultQuantumSummary"></div>
+                </div>
+
+                <div class="result-card">
+                    <div class="label">⚡ Quantum Attack Simulations</div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+                        <button class="submit-btn" style="padding:10px;font-size:11px;margin-top:0;background:linear-gradient(135deg,#0ea5e9,#2563eb);" onclick="runFullQuantumDemo()">▶ Show Demo</button>
+                        <button class="submit-btn" style="padding:10px;font-size:11px;margin-top:0;background:linear-gradient(135deg,#7c3aed,#a855f7);" onclick="runShorAttack()">🔬 Run Shor Attack</button>
+                        <button class="submit-btn" style="padding:10px;font-size:11px;margin-top:0;background:linear-gradient(135deg,#059669,#10b981);" onclick="runShorHybridAttack()">🛡️ Shor vs Hybrid</button>
+                    </div>
+                    <div class="encrypted-preview" id="shorAttackResult" style="margin-top:10px;white-space:pre-line;">No Shor demo run yet.</div>
+                </div>
+
+                <div class="result-card">
+                    <div class="label">🛡️ IDS Attack Simulations</div>
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                        <button class="submit-btn" style="padding:10px;font-size:12px;margin-top:0;" onclick="simulateAttack('mitm')">MITM</button>
+                        <button class="submit-btn" style="padding:10px;font-size:12px;margin-top:0;" onclick="simulateAttack('replay')">Replay</button>
+                        <button class="submit-btn" style="padding:10px;font-size:12px;margin-top:0;" onclick="simulateAttack('unauthorized')">Bruteforce</button>
+                        <button class="submit-btn" style="padding:10px;font-size:12px;margin-top:0;" onclick="simulateAttack('tamper')">Tamper</button>
+                    </div>
+                    <div class="encrypted-preview" id="attackSimResult" style="margin-top:10px;">No simulation yet.</div>
+                </div>
+
+                <div class="result-card">
+                    <div class="label">🔐 Secure History (OTP Protected)</div>
+                    <button class="submit-btn" style="padding:10px;font-size:12px;margin-top:0;" onclick="requestHistoryOTP()">📧 Send OTP to Email</button>
+                    <div id="otpVerifySection" style="display:none;margin-top:10px;">
+                        <div class="form-group" style="margin-bottom:8px;">
+                            <input type="text" id="otpInput" placeholder="Enter 6-digit OTP" maxlength="6"
+                                style="width:100%;padding:10px;background:#0f1b35;border:1px solid #304062;border-radius:8px;color:#fff;font-size:15px;outline:none;letter-spacing:4px;text-align:center;">
+                        </div>
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+                            <button class="submit-btn" style="padding:9px;font-size:12px;margin-top:0;" onclick="verifyHistoryOTP()">✅ Verify OTP</button>
+                            <button class="submit-btn" style="padding:9px;font-size:12px;margin-top:0;background:linear-gradient(135deg,#475569,#64748b);" onclick="requestHistoryOTP(true)">🔄 Resend OTP</button>
+                        </div>
+                        <div id="otpStatus" style="margin-top:6px;font-size:11px;color:#94a3b8;"></div>
+                    </div>
+                    <div class="session-key-preview" id="historyResult" style="margin-top:10px;white-space:pre-line;">Send OTP to your email to access history.</div>
+                </div>
+            </div>
+
+            {% if monitor_enabled %}
+            <div class="monitor-link">
+                <a href="{{ request.scheme }}://{{ host_name }}:{{ monitor_port }}" target="_blank">📊 View Full Protocol on Dashboard →</a>
+            </div>
+            {% endif %}
+
+            <button class="change-password-btn" onclick="toggleChangePassword()">🔑 Change Password</button>
+            
+            <!-- Change Password Section -->
+            <div class="change-password-section" id="changePasswordSection">
+                <div class="section-header">Change Password</div>
+                <div class="form-group">
+                    <label for="currentPassword">Current Password</label>
+                    <input type="password" id="currentPassword" placeholder="Enter current password">
+                </div>
+                <div class="form-group">
+                    <label for="newPassword">New Password</label>
+                    <input type="password" id="newPassword" placeholder="Enter new password">
+                </div>
+                <div class="form-group">
+                    <label for="confirmNewPassword">Confirm New Password</label>
+                    <input type="password" id="confirmNewPassword" placeholder="Confirm new password">
+                </div>
+                <button class="submit-btn" onclick="handleChangePassword()">💾 Update Password</button>
+                <div class="message" id="changePasswordMessage"></div>
+            </div>
+
+            <button class="logout-btn" onclick="handleLogout()">Logout</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    let csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+    const runtimePort = window.location.port || (window.location.protocol === 'https:' ? '443' : '80');
+    const expectedAppPortRaw = '{{ user_port }}';
+    const expectedMonitorPortRaw = '{{ monitor_port }}';
+    const expectedAppPort = /^\d+$/.test(expectedAppPortRaw) ? expectedAppPortRaw : '4000';
+    const expectedMonitorPort = /^\d+$/.test(expectedMonitorPortRaw) ? expectedMonitorPortRaw : '6000';
+    const unresolvedJinjaMarker = String.fromCharCode(123, 123);
+    const likelyStaticTemplateMode = !csrfToken || csrfToken.includes(unresolvedJinjaMarker) || runtimePort !== expectedAppPort;
+
+    function showRuntimeWarning(message) {
+        const signupMessage = document.getElementById('signupMessage');
+        const loginMessage = document.getElementById('loginMessage');
+        if (signupMessage) {
+            signupMessage.textContent = message;
+            signupMessage.className = 'message error';
+        }
+        if (loginMessage) {
+            loginMessage.textContent = message;
+            loginMessage.className = 'message error';
+        }
+    }
+
+    function ensureAppRuntime() {
+        if (!likelyStaticTemplateMode) {
+            return true;
+        }
+
+        const correctUrl = `${window.location.protocol}//${window.location.hostname}:${expectedAppPort}/`;
+        showRuntimeWarning(`Open this page from the Flask app: ${correctUrl}`);
+        return false;
+    }
+
+    function configureRuntimeHints() {
+        if (!likelyStaticTemplateMode) {
+            return;
+        }
+
+        const monitorLink = document.querySelector('.monitor-link a');
+        if (monitorLink) {
+            const host = window.location.hostname || '127.0.0.1';
+            monitorLink.href = `${window.location.protocol}//${host}:${expectedMonitorPort}/`;
+        }
+
+        const correctUrl = `${window.location.protocol}//${window.location.hostname}:${expectedAppPort}/`;
+        showRuntimeWarning(`Wrong host/port detected. Run app.py and open: ${correctUrl}`);
+    }
+
+    async function refreshCsrfToken() {
+        if (!ensureAppRuntime()) {
+            return;
+        }
+
+        try {
+            const res = await fetch('/api/csrf', { method: 'GET' });
+            const contentType = res.headers.get('content-type') || '';
+            if (!contentType.includes('application/json')) {
+                console.warn('CSRF refresh skipped: non-JSON response from /api/csrf');
+                return;
+            }
+
+            const data = await res.json();
+            if (data && data.success && data.csrf_token) {
+                csrfToken = data.csrf_token;
+                const meta = document.querySelector('meta[name="csrf-token"]');
+                if (meta) {
+                    meta.setAttribute('content', csrfToken);
+                }
+            }
+        } catch (e) {
+            console.warn('Failed to refresh CSRF token:', e);
+        }
+    }
+
+    function csrfHeaders(extra = {}) {
+        return {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': csrfToken,
+            ...extra
+        };
+    }
+
+    // ─── SHA-256 Hashing (Client-Side) ───
+    async function sha256(message) {
+        const msgBuffer = new TextEncoder().encode(message);
+        const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+        const hashArray = Array.from(new Uint8Array(hashBuffer));
+        return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    // ─── State ───
+    let currentTab = 'login';
+    let selectedSensor = null;
+    let loggedInUser = null;
+    let storedA2 = null;  // Stored verification value
+    let storedB2 = null;  // Stored encrypted identity
+    let randomA = null;   // Random value for password hashing
+    let latestRecordId = null;
+
+    // ─── Time ───
+    function updateTime() {
+        const now = new Date();
+        document.getElementById('currentTime').textContent =
+            now.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+    }
+    updateTime();
+    setInterval(updateTime, 1000);
+
+    // ─── Tab Switching ───
+    function switchTab(tab) {
+        currentTab = tab;
+        document.querySelectorAll('.tab-btn').forEach((btn, i) => {
+            btn.classList.toggle('active', (i === 0 && tab === 'login') || (i === 1 && tab === 'signup'));
+        });
+        document.getElementById('loginForm').style.display = tab === 'login' ? 'block' : 'none';
+        document.getElementById('signupForm').style.display = tab === 'signup' ? 'block' : 'none';
+        hideMessages();
+    }
+
+    function hideMessages() {
+        ['loginMessage', 'signupMessage'].forEach(id => {
+            const el = document.getElementById(id);
+            el.className = 'message';
+            el.style.display = 'none';
+        });
+        document.getElementById('loginHashInfo').style.display = 'none';
+        document.getElementById('signupHashInfo').style.display = 'none';
+    }
+
+    function showMessage(id, text, type) {
+        const el = document.getElementById(id);
+        el.textContent = text;
+        el.className = `message ${type}`;
+    }
+
+    function escapeHtml(input) {
+        return String(input || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function renderPipeline(steps) {
+        const pipelineEl = document.getElementById('resultPipeline');
+        if (!pipelineEl) return;
+
+        if (!Array.isArray(steps) || steps.length === 0) {
+            pipelineEl.innerHTML = '<div class="pipeline-step"><div class="p-title">No Data</div><div class="p-value">Run protocol to view summary</div></div>';
+            return;
+        }
+
+        pipelineEl.innerHTML = steps.map((step, idx) => `
+            <div class="pipeline-step" data-tip="${escapeHtml(step.details || '')}" data-index="${idx}">
+                <div class="p-title">${escapeHtml(step.step || 'Step')}</div>
+                <div class="p-value">${escapeHtml(step.value || '-')}</div>
+            </div>
+        `).join('');
+
+        const detailEl = document.getElementById('resultPipelineDetail');
+        const updateDetails = (step) => {
+            if (!detailEl || !step) return;
+            detailEl.innerHTML = `
+                <div class="title">${escapeHtml(step.step || 'Step Details')}</div>
+                <div class="full-value">Value: ${escapeHtml(step.value || '-')}</div>
+                <div class="full-details">${escapeHtml(step.details || '')}</div>
+            `;
+        };
+
+        updateDetails(steps[0]);
+        pipelineEl.querySelectorAll('.pipeline-step').forEach(stepEl => {
+            stepEl.addEventListener('click', () => {
+                const idx = Number(stepEl.getAttribute('data-index'));
+                updateDetails(steps[idx]);
+            });
+        });
+    }
+
+    // ─── Signup Email Verification ───
+    let emailVerified = false;
+
+    async function sendSignupEmailCode() {
+        if (!ensureAppRuntime()) return;
+        const email = document.getElementById('signupEmail').value.trim();
+        const username = document.getElementById('signupUsername').value.trim();
+        const statusEl = document.getElementById('emailVerifyStatus');
+
+        if (!email || !email.includes('@')) {
+            statusEl.textContent = '❌ Enter a valid email address first.';
+            statusEl.style.color = '#fb7185';
+            return;
+        }
+
+        statusEl.textContent = '⏳ Sending verification code...';
+        statusEl.style.color = '#94a3b8';
+        try {
+            const res = await fetch('/api/signup/send_code', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({ email, username })
+            });
+            const data = await res.json();
+            if (data.success) {
+                document.getElementById('emailCodeSection').style.display = 'block';
+                statusEl.textContent = '✅ ' + data.message;
+                statusEl.style.color = '#34d399';
+                if (data.debug_code) {
+                    statusEl.textContent += ` | [Dev] Code: ${data.debug_code}`;
+                }
+            } else {
+                statusEl.textContent = '❌ ' + (data.message || 'Failed');
+                statusEl.style.color = '#fb7185';
+            }
+        } catch (e) {
+            statusEl.textContent = '❌ Error: ' + e.message;
+            statusEl.style.color = '#fb7185';
+        }
+    }
+
+    async function verifySignupEmailCode() {
+        if (!ensureAppRuntime()) return;
+        const email = document.getElementById('signupEmail').value.trim().toLowerCase();
+        const code = document.getElementById('signupEmailCode').value.trim();
+        const statusEl = document.getElementById('emailVerifyStatus');
+
+        if (!code || code.length !== 6) {
+            statusEl.textContent = '❌ Enter the 6-digit code.';
+            statusEl.style.color = '#fb7185';
+            return;
+        }
+
+        statusEl.textContent = '⏳ Verifying...';
+        try {
+            const res = await fetch('/api/signup/verify_code', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({ email, code })
+            });
+            const data = await res.json();
+            if (data.success) {
+                emailVerified = true;
+                statusEl.textContent = '✅ Email verified! You can now create your account.';
+                statusEl.style.color = '#34d399';
+                const btn = document.getElementById('signupSubmitBtn');
+                if (btn) { btn.disabled = false; btn.textContent = '📝 Create Account'; }
+                document.getElementById('emailCodeSection').style.display = 'none';
+            } else {
+                statusEl.textContent = '❌ ' + (data.message || 'Verification failed');
+                statusEl.style.color = '#fb7185';
+            }
+        } catch (e) {
+            statusEl.textContent = '❌ Error: ' + e.message;
+            statusEl.style.color = '#fb7185';
+        }
+    }
+
+    // ─── Signup ───
+    async function handleSignup() {
+        if (!ensureAppRuntime()) return;
+
+        if (!emailVerified) {
+            showMessage('signupMessage', 'Please verify your email address first.', 'error');
+            return;
+        }
+        const username = document.getElementById('signupUsername').value.trim();
+        const password = document.getElementById('signupPassword').value.trim();
+        const email = document.getElementById('signupEmail').value.trim();
+        const confirm = document.getElementById('signupConfirm').value.trim();
+        const signupBtn = document.querySelector('#signupForm .submit-btn');
+
+        if (!username || !password) {
+            showMessage('signupMessage', 'Please fill all fields', 'error');
+            return;
+        }
+        if (password !== confirm) {
+            showMessage('signupMessage', 'Passwords do not match', 'error');
+            return;
+        }
+
+        try {
+            if (signupBtn) {
+                signupBtn.disabled = true;
+                signupBtn.textContent = 'Creating account...';
+            }
+
+            const passwordHash = await sha256(password);
+            
+            const res = await fetch('/api/signup', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({username, password_hash: passwordHash, email})
+            });
+            const data = await res.json();
+
+            if (data.success) {
+                // Store verification values locally (simulating SDu storage)
+                storedA2 = data.registration_data.A2;
+                storedB2 = data.registration_data.B2;
+                // Store in localStorage
+                localStorage.setItem(`${username}_A2`, storedA2);
+                localStorage.setItem(`${username}_B2`, storedB2);
+                localStorage.setItem(`${username}_randomA`, randomA);
+                if (email) {
+                    localStorage.setItem(`${username}_recovery_email`, email);
+                }
+                
+                showMessage('signupMessage', 'Account created! Please login.', 'success');
+                document.getElementById('signupHashInfo').style.display = 'block';
+                document.getElementById('signupHashValue').textContent =
+                    `Password Hash: ${passwordHash.substring(0, 32)}...`;
+                setTimeout(() => switchTab('login'), 2000);
+            } else {
+                let msg = data.message || 'Signup failed';
+                if (res.status === 409) {
+                    msg = 'Username already exists. Try a different username.';
+                } else if (res.status === 422) {
+                    msg = data.message || 'Invalid signup input. Please retry.';
+                }
+                showMessage('signupMessage', msg, 'error');
+            }
+        } catch (e) {
+            showMessage('signupMessage', `Signup error: ${e.message}`, 'error');
+        } finally {
+            if (signupBtn) {
+                signupBtn.disabled = false;
+                signupBtn.textContent = '📝 Create Account';
+            }
+        }
+    }
+
+    // ─── Login ───
+    async function handleLogin() {
+        if (!ensureAppRuntime()) return;
+
+        const username = document.getElementById('loginUsername').value.trim();
+        const password = document.getElementById('loginPassword').value.trim();
+
+        if (!username || !password) {
+            showMessage('loginMessage', 'Please fill all fields', 'error');
+            return;
+        }
+
+        try {
+            const passwordHash = await sha256(password);
+            const res = await fetch('/api/login', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({username, password_hash: passwordHash})
+            });
+            const data = await res.json();
+
+            if (data.success) {
+                showMessage('loginMessage', 'Authentication successful!', 'success');
+                document.getElementById('loginHashInfo').style.display = 'block';
+                document.getElementById('loginHashValue').textContent =
+                    `Password Hash: ${passwordHash.substring(0, 32)}...\nServer verification: ✓`;
+                loggedInUser = username;
+                await refreshCsrfToken();
+                setTimeout(() => showDashboard(username), 1500);
+            } else if (data.frozen) {
+                // Account is frozen - show secure recovery flow
+                showMessage('loginMessage', data.message, 'error');
+                document.getElementById('recoverySection').style.display = 'block';
+            } else {
+                showMessage('loginMessage', data.message, 'error');
+            }
+        } catch (e) {
+            showMessage('loginMessage', 'Connection error', 'error');
+        }
+    }
+
+    // ─── Secure Account Recovery ───
+    async function requestRecoveryToken() {
+        if (!ensureAppRuntime()) return;
+
+        const username = document.getElementById('loginUsername').value.trim();
+
+        if (!username) {
+            showMessage('loginMessage', 'Enter username to request recovery', 'error');
+            return;
+        }
+
+        try {
+            const res = await fetch('/api/recovery/request', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({username})
+            });
+            const data = await res.json();
+
+            if (data.success) {
+                showMessage('loginMessage', data.message || 'Recovery token sent (simulated email).', 'success');
+                if (data.debug_recovery_token) {
+                    document.getElementById('recoveryDebugToken').style.display = 'block';
+                    document.getElementById('recoveryDebugTokenValue').textContent = data.debug_recovery_token;
+                }
+            } else {
+                showMessage('loginMessage', data.message, 'error');
+            }
+        } catch (e) {
+            showMessage('loginMessage', 'Recovery request failed: ' + e.message, 'error');
+        }
+    }
+
+    async function completeRecoveryReset() {
+        if (!ensureAppRuntime()) return;
+
+        const username = document.getElementById('loginUsername').value.trim();
+        const token = document.getElementById('recoveryToken').value.trim();
+        const newPassword = document.getElementById('recoveryNewPassword').value.trim();
+
+        if (!username || !token || !newPassword) {
+            showMessage('loginMessage', 'Provide username, token, and new password', 'error');
+            return;
+        }
+
+        try {
+            const passwordHash = await sha256(newPassword);
+
+            const res = await fetch('/api/recovery/reset', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({username, token, password_hash: passwordHash})
+            });
+            const data = await res.json();
+
+            if (data.success) {
+                document.getElementById('recoverySection').style.display = 'none';
+                showMessage('loginMessage', 'Password reset successful. You can login now.', 'success');
+            } else {
+                showMessage('loginMessage', data.message || 'Recovery reset failed', 'error');
+            }
+        } catch (e) {
+            showMessage('loginMessage', 'Recovery reset failed: ' + e.message, 'error');
+        }
+    }
+
+    // ─── Dashboard ───
+    function showDashboard(username) {
+        // Clear login form fields
+        document.getElementById('loginUsername').value = '';
+        document.getElementById('loginPassword').value = '';
+        document.getElementById('loginHashInfo').style.display = 'none';
+        document.getElementById('recoverySection').style.display = 'none';
+        
+        document.getElementById('authContainer').classList.add('hidden');
+        document.getElementById('dashboardContainer').classList.add('visible');
+        document.getElementById('welcomeText').textContent = `Welcome, ${username}!`;
+        loadSensors();
+    }
+
+    async function loadSensors() {
+        if (!ensureAppRuntime()) return;
+
+        try {
+            const res = await fetch('/api/sensors');
+            const data = await res.json();
+            const grid = document.getElementById('sensorGrid');
+            grid.innerHTML = '';
+
+            data.sensors.forEach(sensor => {
+                const card = document.createElement('div');
+                card.className = 'sensor-card';
+                card.onclick = () => selectSensor(sensor, card);
+                card.innerHTML = `
+                    <div class="sensor-icon">${sensor.icon}</div>
+                    <div class="sensor-name">${sensor.name}</div>
+                    <div class="sensor-status">Ready</div>
+                `;
+                grid.appendChild(card);
+            });
+        } catch (e) {
+            console.error('Failed to load sensors:', e);
+        }
+    }
+
+    function selectSensor(sensor, card) {
+        document.querySelectorAll('.sensor-card').forEach(c => c.classList.remove('active'));
+        card.classList.add('active');
+        selectedSensor = sensor;
+        document.getElementById('connectBtn').disabled = false;
+        document.getElementById('resultSection').classList.remove('visible');
+    }
+
+    // ─── Execute Protocol ───
+    async function executeSensorProtocol() {
+        if (!ensureAppRuntime()) return;
+        if (!selectedSensor) return;
+
+        document.getElementById('connectBtn').disabled = true;
+        document.getElementById('resultSection').classList.remove('visible');
+        document.getElementById('loadingSpinner').classList.add('visible');
+
+        try {
+            const payload = {
+                sensor_type: selectedSensor.name,
+                client_nonce: crypto.randomUUID(),
+                client_ts: Math.floor(Date.now() / 1000),
+                device_id: `device-${loggedInUser || 'anon'}`,
+                ecc_attack_mode: false
+            };
+
+            let res = await fetch('/api/execute_protocol', {
+                method: 'POST',
+                headers: csrfHeaders({'X-Device-ID': `device-${loggedInUser || 'anon'}`}),
+                body: JSON.stringify(payload)
+            });
+            const contentType = res.headers.get('content-type') || '';
+            let data = null;
+            if (contentType.includes('application/json')) {
+                data = await res.json();
+            } else {
+                const text = await res.text();
+                throw new Error(`Non-JSON server response (${res.status}): ${text.slice(0, 120)}`);
+            }
+
+            if (res.status === 403 && (data.message || '').toLowerCase().includes('csrf')) {
+                await refreshCsrfToken();
+                res = await fetch('/api/execute_protocol', {
+                    method: 'POST',
+                    headers: csrfHeaders({'X-Device-ID': `device-${loggedInUser || 'anon'}`}),
+                    body: JSON.stringify(payload)
+                });
+                const retryContentType = res.headers.get('content-type') || '';
+                if (retryContentType.includes('application/json')) {
+                    data = await res.json();
+                }
+            }
+
+            document.getElementById('loadingSpinner').classList.remove('visible');
+
+            if (res.ok && data && data.success) {
+                const sensorInfo = data.sensor_info || {};
+                const decrypted = data.decrypted_data || {};
+                const sessionKeyPreview = data.session_key_preview || data.session_key || 'hidden';
+                const ciphertextPreview = data.encrypted_message_preview ||
+                    (data.ciphertext ? `${String(data.ciphertext).slice(0, 32)}...` : '');
+                const hashBefore = data.encrypted_data_hash || data.hash_before || '';
+                const hashAfter = data.decrypted_data_hash || data.hash_after || '';
+
+                document.getElementById('resultSection').classList.add('visible');
+                document.getElementById('resultSensorType').textContent = sensorInfo.type || decrypted.sensor || selectedSensor.name;
+                document.getElementById('resultValue').textContent = sensorInfo.value || decrypted.value || '';
+                document.getElementById('resultUnit').textContent = sensorInfo.unit || decrypted.unit || '';
+                document.getElementById('resultSessionKey').textContent =
+                    `SK: ${sessionKeyPreview}`;
+                document.getElementById('resultEncrypted').textContent =
+                    `CT: ${ciphertextPreview}`;
+                document.getElementById('resultEncryptedHash').textContent =
+                    `Before: ${hashBefore}`;
+                document.getElementById('resultDecryptedHash').textContent =
+                    `After: ${hashAfter}`;
+                document.getElementById('resultDuration').textContent =
+                    `Protocol completed in ${data.protocol_duration_ms}ms`;
+                document.getElementById('resultHybridMeta').textContent =
+                    `PQC: ${data.pqc_algorithm} | Record: ${data.storage_record_id} | IDS alerts: ${data.ids_alert_count}`;
+                document.getElementById('resultQuantumSummary').textContent = data.quantum_summary || '';
+                renderPipeline(data.pipeline_summary || data.protocol_steps || []);
+                latestRecordId = data.storage_record_id || null;
+            } else {
+                const hint = (data && data.hint) ? ` (${data.hint})` : '';
+                const type = (data && data.error_type) ? `${data.error_type}: ` : '';
+                const baseMsg = (data && data.message) ? data.message : 'Protocol execution failed';
+                const msg = `${type}${baseMsg}${hint}. Please try again.`;
+                document.getElementById('resultSection').classList.add('visible');
+                document.getElementById('resultSensorType').textContent = 'Execution Error';
+                document.getElementById('resultValue').textContent = '--';
+                document.getElementById('resultUnit').textContent = '';
+                document.getElementById('resultDuration').textContent = msg;
+                document.getElementById('attackSimResult').textContent = msg;
+            }
+        } catch (e) {
+            document.getElementById('loadingSpinner').classList.remove('visible');
+            console.error('Protocol execution failed:', e);
+            document.getElementById('resultSection').classList.add('visible');
+            document.getElementById('resultSensorType').textContent = 'Execution Error';
+            document.getElementById('resultValue').textContent = '--';
+            document.getElementById('resultUnit').textContent = '';
+            document.getElementById('resultDuration').textContent = `Protocol error: ${e.message}`;
+            document.getElementById('attackSimResult').textContent = `Protocol error: ${e.message}`;
+        }
+
+        document.getElementById('connectBtn').disabled = false;
+    }
+
+    configureRuntimeHints();
+    refreshCsrfToken();
+
+    async function simulateAttack(attackType) {
+        if (!ensureAppRuntime()) return;
+        if (!loggedInUser) return;
+        const output = document.getElementById('attackSimResult');
+        output.textContent = `Running ${attackType} simulation...`;
+        try {
+            const res = await fetch('/api/simulate_attack', {
+                method: 'POST',
+                headers: csrfHeaders({'X-Device-ID': `device-${loggedInUser || 'anon'}`}),
+                body: JSON.stringify({attack_type: attackType, device_id: `device-${loggedInUser || 'anon'}`})
+            });
+            const data = await res.json();
+            if (data.success) {
+                output.textContent = `${data.result.attack_type.toUpperCase()} => ${data.result.status}: ${data.result.details}`;
+            } else {
+                output.textContent = data.message || 'Simulation failed';
+            }
+        } catch (e) {
+            output.textContent = `Simulation error: ${e.message}`;
+        }
+    }
+
+    // ─── Shor Attack Demos ───
+    async function ensureProtocolForDemo() {
+        if (!ensureAppRuntime()) return { ok: false, message: 'Invalid runtime context' };
+        if (!loggedInUser) return { ok: false, message: 'Please login first' };
+
+        if (!selectedSensor) {
+            selectedSensor = { name: 'Heart Rate Monitor' };
+        }
+
+        const payload = {
+            sensor_type: selectedSensor.name,
+            client_nonce: crypto.randomUUID(),
+            client_ts: Math.floor(Date.now() / 1000),
+            device_id: `device-${loggedInUser || 'anon'}`,
+            ecc_attack_mode: true
+        };
+
+        const res = await fetch('/api/protocol/run', {
+            method: 'POST',
+            headers: csrfHeaders({ 'X-Device-ID': `device-${loggedInUser || 'anon'}` }),
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!(res.ok && data && data.success)) {
+            return { ok: false, message: data?.message || 'Protocol run failed' };
+        }
+
+        const sensorInfo = data.sensor_info || {};
+        const decrypted = data.decrypted_data || {};
+        document.getElementById('resultSection').classList.add('visible');
+        document.getElementById('resultSensorType').textContent = sensorInfo.type || decrypted.sensor || selectedSensor.name;
+        document.getElementById('resultValue').textContent = sensorInfo.value || decrypted.value || '';
+        document.getElementById('resultUnit').textContent = sensorInfo.unit || decrypted.unit || '';
+        document.getElementById('resultSessionKey').textContent = `SK: ${data.session_key_preview || data.session_key || 'hidden'}`;
+        document.getElementById('resultEncrypted').textContent = `CT: ${data.encrypted_message_preview || ''}`;
+        document.getElementById('resultEncryptedHash').textContent = `Before: ${data.encrypted_data_hash || data.hash_before || ''}`;
+        document.getElementById('resultDecryptedHash').textContent = `After: ${data.decrypted_data_hash || data.hash_after || ''}`;
+        document.getElementById('resultDuration').textContent = `Protocol completed in ${data.protocol_duration_ms}ms`;
+        document.getElementById('resultHybridMeta').textContent = `PQC: ${data.pqc_algorithm} | Record: ${data.storage_record_id} | IDS alerts: ${data.ids_alert_count}`;
+        document.getElementById('resultQuantumSummary').textContent = data.quantum_summary || '';
+        renderPipeline(data.pipeline_summary || data.protocol_steps || []);
+
+        return { ok: true };
+    }
+
+    async function fetchShorAttackSummary() {
+        const res = await fetch('/api/shor/attack', {
+            method: 'POST',
+            headers: csrfHeaders({ 'X-Device-ID': `device-${loggedInUser || 'anon'}` }),
+            body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (!data.success) {
+            return { ok: false, text: 'Shor attack error: ' + (data.message || 'unknown') };
+        }
+
+        const r = data.result || {};
+        const bf = r.brute_force_search || {};
+        const rr = r.result || {};
+        const attacker = r.attacker_view || {};
+        const keysMatch = Boolean(rr.keys_match);
+        const recoveredForAttacker = attacker.recovered_private_key ?? rr.recovered_private_key ?? 'N/A';
+        const text = [
+            `STEP 5: SHOR ATTACK ON ECC`,
+            `Mode: ${r.attack_label || r.attack_mode || 'N/A'}`,
+            `Demo curve: ${r.demo_curve?.name || 'Demo Curve'}`,
+            `Public key Q: ${JSON.stringify(r.target?.public_key_Q || {})}`,
+            `Recovered ECC private key: ${rr.recovered_private_key ?? 'N/A'}`,
+            `Time taken: ${bf.time_taken_ms ?? bf.elapsed_ms ?? 'N/A'} ms`,
+            `Match result: ${keysMatch ? 'YES' : 'NO'}`,
+            `Assessment: ${r.assessment || (keysMatch ? 'ECC is broken' : 'ECC not broken')}`,
+            ``,
+            `STEP 6: ATTACKER VIEW (ECC ONLY)`,
+            `Attacker sees public key: ${JSON.stringify(attacker.public_key || r.target?.public_key_Q || {})}`,
+            `Attacker sees ciphertext: ${attacker.ciphertext || 'N/A'}`,
+            `Recovered ECC private key (attacker): ${recoveredForAttacker}`,
+            `Can recover private key: ${attacker.can_recover_private_key ? 'YES' : 'NO'}`,
+            `Can derive shared secret: ${attacker.can_derive_shared_secret ? 'YES' : 'NO'}`,
+            `Result: ${attacker.result || (keysMatch ? 'System compromised' : 'System not compromised')}`
+        ].join('\n');
+        return { ok: true, text };
+    }
+
+    async function fetchShorHybridSummary() {
+        const res = await fetch('/api/shor/hybrid_attack', {
+            method: 'POST',
+            headers: csrfHeaders({ 'X-Device-ID': `device-${loggedInUser || 'anon'}` }),
+            body: JSON.stringify({})
+        });
+        const data = await res.json();
+        if (!data.success) {
+            return { ok: false, text: 'Hybrid attack error: ' + (data.message || 'unknown') };
+        }
+
+        const r = data.result || {};
+        const verdict = r.verdict || {};
+        const eccAtk = r.ecc_attack || {};
+        const hybAtk = r.hybrid_key_attack || {};
+        const attacker = r.attacker_view || {};
+        const text = [
+            `STEP 10: SHOR ATTACK ON HYBRID`,
+            `Mode: ${r.attack_label || r.attack_mode || 'N/A'}`,
+            `ECC private key recovered: ${eccAtk.ecc_key_recovered ? `YES (k=${eccAtk.recovered_private_key})` : 'NO'}`,
+            `ECC secret derived: ${hybAtk.ecc_secret_derived ? 'YES' : 'NO'}`,
+            `ECC secret preview: ${eccAtk.ecc_shared_secret_preview || 'N/A'}`,
+            `PQC secret known to attacker: ${hybAtk.pqc_secret_available ? 'YES' : 'NO'}`,
+            `PQC private key recovered: NO`,
+            `HKDF structure used: ${hybAtk.hkdf_structure_used ? 'YES' : 'NO'}`,
+            `Session key derivation attempt: ${hybAtk.attack_with_fake_pqc?.result || 'FAILED'}`,
+            `Result: ${verdict.hybrid_key_status || 'Hybrid remains secure'}`,
+            `Assessment: ${r.assessment || verdict.message || 'N/A'}`,
+            ``,
+            `STEP 11: ATTACKER VIEW (HYBRID SYSTEM)`,
+            `Attacker sees public keys: ${JSON.stringify(attacker.public_keys || {})}`,
+            `Attacker sees ciphertext: ${attacker.ciphertext || 'N/A'}`,
+            `Can derive PQC secret: ${attacker.can_derive_pqc_secret ? 'YES' : 'NO'}`,
+            `Can derive session key: ${attacker.can_derive_session_key ? 'YES' : 'NO'}`,
+            `Result: ${attacker.result || 'System secure'}`
+        ].join('\n');
+        return { ok: true, text };
+    }
+
+    async function runShorAttack() {
+        if (!ensureAppRuntime()) return;
+        if (!loggedInUser) return;
+        const output = document.getElementById('shorAttackResult');
+        output.textContent = '⏳ Running Shor attack on ECC...';
+        try {
+            const prep = await ensureProtocolForDemo();
+            if (!prep.ok) {
+                output.textContent = prep.message;
+                return;
+            }
+            const summary = await fetchShorAttackSummary();
+            output.textContent = summary.text;
+        } catch (e) {
+            output.textContent = `Shor error: ${e.message}`;
+        }
+    }
+
+    async function runShorHybridAttack() {
+        if (!ensureAppRuntime()) return;
+        if (!loggedInUser) return;
+        const output = document.getElementById('shorAttackResult');
+        output.textContent = '⏳ Running Shor attack against hybrid key...';
+        try {
+            const prep = await ensureProtocolForDemo();
+            if (!prep.ok) {
+                output.textContent = prep.message;
+                return;
+            }
+            const summary = await fetchShorHybridSummary();
+            output.textContent = summary.text;
+        } catch (e) {
+            output.textContent = `Hybrid attack error: ${e.message}`;
+        }
+    }
+
+    async function runFullQuantumDemo() {
+        if (!ensureAppRuntime()) return;
+        if (!loggedInUser) return;
+        const output = document.getElementById('shorAttackResult');
+        output.textContent = '⏳ Running full demo: Protocol -> ECC Shor -> Hybrid Shor...';
+        try {
+            const prep = await ensureProtocolForDemo();
+            if (!prep.ok) {
+                output.textContent = prep.message;
+                return;
+            }
+
+            const eccSummary = await fetchShorAttackSummary();
+            if (!eccSummary.ok) {
+                output.textContent = eccSummary.text;
+                return;
+            }
+
+            const hybridSummary = await fetchShorHybridSummary();
+            if (!hybridSummary.ok) {
+                output.textContent = `${eccSummary.text}\n\n${hybridSummary.text}`;
+                return;
+            }
+
+            output.textContent = `${eccSummary.text}\n\n${hybridSummary.text}`;
+        } catch (e) {
+            output.textContent = `Demo error: ${e.message}`;
+        }
+    }
+
+    // ─── OTP History Access ───
+    let otpResendCount = 0;
+
+    async function requestHistoryOTP(isResend = false) {
+        if (!ensureAppRuntime()) return;
+        if (!loggedInUser) return;
+        const otpStatus = document.getElementById('otpStatus');
+        const historyResult = document.getElementById('historyResult');
+        historyResult.textContent = '⏳ Sending OTP to your registered email...';
+        try {
+            const res = await fetch('/api/otp/send', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({purpose: 'history_access'})
+            });
+            const data = await res.json();
+            if (data.success) {
+                document.getElementById('otpVerifySection').style.display = 'block';
+                const resendRemaining = data.resend_remaining ?? 3;
+                const otpExpirySeconds = data.expires_in_seconds ?? 300;
+                historyResult.textContent = data.message + `\n\u23f1 OTP valid for ${otpExpirySeconds} seconds.`;
+                if (otpStatus) {
+                    otpStatus.textContent = `Resend attempts remaining: ${resendRemaining}`;
+                }
+                // Dev mode: show OTP if email failed
+                if (data.debug_otp) {
+                    historyResult.textContent += `\n\n[Dev Mode] OTP: ${data.debug_otp}`;
+                }
+                if (data.resend_remaining <= 0) {
+                    const resendBtn = document.querySelector('#otpVerifySection button:last-of-type');
+                    if (resendBtn) { resendBtn.disabled = true; resendBtn.textContent = 'Resend disabled'; }
+                }
+            } else {
+                historyResult.textContent = '❌ ' + (data.message || 'Failed to send OTP');
+                if (data.resend_disabled) {
+                    const resendBtn = document.querySelector('#otpVerifySection button:last-of-type');
+                    if (resendBtn) { resendBtn.disabled = true; resendBtn.textContent = 'Resend disabled'; }
+                }
+            }
+        } catch (e) {
+            historyResult.textContent = `OTP send error: ${e.message}`;
+        }
+    }
+
+    async function verifyHistoryOTP() {
+        if (!ensureAppRuntime()) return;
+        const otpVal = (document.getElementById('otpInput')?.value || '').trim();
+        const historyResult = document.getElementById('historyResult');
+        const otpStatus = document.getElementById('otpStatus');
+        if (!otpVal || otpVal.length !== 6) {
+            if (otpStatus) otpStatus.textContent = 'Enter 6-digit OTP.';
+            return;
+        }
+        historyResult.textContent = '⏳ Verifying OTP...';
+        try {
+            const verifyRes = await fetch('/api/otp/verify', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({otp: otpVal, purpose: 'history_access'})
+            });
+            const verifyData = await verifyRes.json();
+            if (verifyData.success) {
+                if (otpStatus) otpStatus.textContent = '✅ OTP verified! Loading history...';
+                document.getElementById('otpVerifySection').style.display = 'none';
+                document.getElementById('otpInput').value = '';
+                await loadSecureHistory();
+            } else {
+                if (otpStatus) otpStatus.textContent = '❌ ' + (verifyData.message || 'Incorrect OTP');
+                if (verifyData.blocked) {
+                    historyResult.textContent = '🔴 OTP blocked: Too many wrong attempts.';
+                    document.getElementById('otpVerifySection').style.display = 'none';
+                }
+            }
+        } catch (e) {
+            if (otpStatus) otpStatus.textContent = `Verify error: ${e.message}`;
+        }
+    }
+
+    async function loadSecureHistory() {
+        const output = document.getElementById('historyResult');
+        output.textContent = '⏳ Loading encrypted sensor history (OTP verified)...';
+        try {
+            const res = await fetch('/api/history/secure');
+            const data = await res.json();
+            if (data.otp_required) {
+                output.textContent = '🔐 OTP verification required. Click "Send OTP to Email".';
+                document.getElementById('otpVerifySection').style.display = 'block';
+                return;
+            }
+            if (!data.success || !Array.isArray(data.records) || data.records.length === 0) {
+                output.textContent = 'No records available yet. Run a sensor protocol first.';
+                return;
+            }
+            const lines = data.records.slice(0, 10).map((r) => {
+                const p = r.plaintext || {};
+                return `${new Date((r.timestamp || 0) * 1000).toLocaleString()} | ${p.sensor || r.sensor_type}: ${p.value || '-'} ${p.unit || ''}`;
+            });
+            output.textContent = '✅ Secure History (OTP Verified):\n' + lines.join('\n');
+        } catch (e) {
+            output.textContent = `History error: ${e.message}`;
+        }
+    }
+
+    // ─── Logout ───
+    function handleLogout() {
+        if (!ensureAppRuntime()) return;
+
+        fetch('/api/logout', {
+            method: 'POST',
+            headers: csrfHeaders()
+        }).catch(() => {});
+        document.getElementById('authContainer').classList.remove('hidden');
+        document.getElementById('dashboardContainer').classList.remove('visible');
+        document.getElementById('resultSection').classList.remove('visible');
+        document.getElementById('changePasswordSection').classList.remove('visible');
+        document.getElementById('recoverySection').style.display = 'none';
+        loggedInUser = null;
+        selectedSensor = null;
+        hideMessages();
+    }
+
+    // ─── Change Password ───
+    function toggleChangePassword() {
+        const section = document.getElementById('changePasswordSection');
+        section.classList.toggle('visible');
+        // Clear fields when toggling
+        if (section.classList.contains('visible')) {
+            document.getElementById('currentPassword').value = '';
+            document.getElementById('newPassword').value = '';
+            document.getElementById('confirmNewPassword').value = '';
+            const msg = document.getElementById('changePasswordMessage');
+            msg.className = 'message';
+            msg.style.display = 'none';
+        }
+    }
+
+    async function handleChangePassword() {
+        if (!ensureAppRuntime()) return;
+
+        const currentPassword = document.getElementById('currentPassword').value.trim();
+        const newPassword = document.getElementById('newPassword').value.trim();
+        const confirmPassword = document.getElementById('confirmNewPassword').value.trim();
+
+        if (!currentPassword || !newPassword || !confirmPassword) {
+            showMessage('changePasswordMessage', 'Please fill all fields', 'error');
+            return;
+        }
+
+        if (newPassword !== confirmPassword) {
+            showMessage('changePasswordMessage', 'New passwords do not match', 'error');
+            return;
+        }
+
+        if (newPassword.length < 4) {
+            showMessage('changePasswordMessage', 'Password must be at least 4 characters', 'error');
+            return;
+        }
+
+        try {
+            const currentHash = await sha256(currentPassword);
+            const newHash = await sha256(newPassword);
+
+            const res = await fetch('/api/change_password', {
+                method: 'POST',
+                headers: csrfHeaders(),
+                body: JSON.stringify({
+                    current_password_hash: currentHash,
+                    new_password_hash: newHash
+                })
+            });
+            const data = await res.json();
+
+            if (data.success) {
+                showMessage('changePasswordMessage', '✓ Password changed successfully!', 'success');
+                document.getElementById('currentPassword').value = '';
+                document.getElementById('newPassword').value = '';
+                document.getElementById('confirmNewPassword').value = '';
+                setTimeout(() => {
+                    document.getElementById('changePasswordSection').classList.remove('visible');
+                }, 2000);
+            } else {
+                showMessage('changePasswordMessage', data.message || 'Password change failed', 'error');
+            }
+        } catch (e) {
+            showMessage('changePasswordMessage', 'Error: ' + e.message, 'error');
+        }
+    }
+</script>
+
+</body>
+</html>

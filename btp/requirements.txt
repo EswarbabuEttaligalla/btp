@@ -1,0 +1,10 @@
+flask==3.0.0
+flask-cors==4.0.0
+flask-socketio==5.3.6
+pymongo==4.6.0
+pycryptodome==3.19.0
+ecdsa==0.18.0
+eventlet==0.35.1
+pqcrypto==0.3.3
+# Optional alternative backend for real Kyber support:
+# liboqs-python (package name: oqs)

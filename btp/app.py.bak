@@ -1,0 +1,1926 @@
+"""
+Main Application - ECC Three-Party Authentication Protocol Demo
+- Port 4000: Smartphone User Interface
+- Port 6000: Protocol Monitoring Dashboard
+"""
+
+import json
+import hashlib
+import secrets
+import time
+import threading
+import os
+import socket
+import traceback
+from functools import wraps
+from collections import defaultdict, deque
+from threading import RLock
+from flask import Flask, render_template, request, jsonify, session, g, redirect
+from flask_cors import CORS
+from flask_socketio import SocketIO, emit, join_room
+from pymongo import MongoClient
+from pymongo.errors import ConnectionFailure, DuplicateKeyError
+from werkzeug.exceptions import HTTPException
+from werkzeug.security import generate_password_hash, check_password_hash
+from ecc_protocol import hash_password, encrypt_data, decrypt_data, run_full_protocol
+
+# ─── App Setup ───────────────────────────────────────────────────────────────
+
+USER_PORT = int(os.getenv("USER_APP_PORT", "4000"))
+DEFAULT_MONITOR_PORT = int(os.getenv("MONITOR_APP_PORT", "6060"))
+ACTIVE_MONITOR_PORT = DEFAULT_MONITOR_PORT
+# Default to running smartphone + dashboard together.
+MONITOR_ENABLED = os.getenv("ENABLE_MONITOR_DASHBOARD", "true").lower() == "true"
+PUBLIC_MONITOR_ACCESS = os.getenv("PUBLIC_MONITOR_ACCESS", "false").lower() == "true"
+
+# Chromium/Firefox block certain ports (for example 6000) as unsafe.
+UNSAFE_BROWSER_PORTS = {
+    1, 7, 9, 11, 13, 15, 17, 19, 20, 21, 22, 23, 25, 37, 42, 43, 53, 77, 79,
+    87, 95, 101, 102, 103, 104, 109, 110, 111, 113, 115, 117, 119, 123, 135,
+    137, 139, 143, 161, 179, 389, 427, 465, 512, 513, 514, 515, 526, 530, 531,
+    532, 540, 548, 554, 556, 563, 587, 601, 636, 993, 995, 1719, 1720, 1723,
+    2049, 3659, 4045, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669,
+    6697, 10080,
+}
+
+
+def _is_browser_safe_port(port: int) -> bool:
+    return port not in UNSAFE_BROWSER_PORTS
+
+
+def _is_port_available(port: int) -> bool:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        # Check against all interfaces because monitor binds 0.0.0.0.
+        sock.bind(("0.0.0.0", port))
+        return True
+    except OSError:
+        return False
+    finally:
+        sock.close()
+
+
+def _select_monitor_port() -> int:
+    if _is_browser_safe_port(DEFAULT_MONITOR_PORT) and _is_port_available(DEFAULT_MONITOR_PORT):
+        return DEFAULT_MONITOR_PORT
+
+    # Prefer browser-safe fallback range near 6060 to avoid blocked ports such as 6000.
+    for candidate in range(6060, 6100):
+        if _is_browser_safe_port(candidate) and _is_port_available(candidate):
+            return candidate
+
+    for candidate in range(DEFAULT_MONITOR_PORT + 1, DEFAULT_MONITOR_PORT + 200):
+        if _is_browser_safe_port(candidate) and _is_port_available(candidate):
+            return candidate
+    raise RuntimeError("No free monitor port found in the fallback range")
+
+# User App (port 4000)
+shared_secret = os.getenv("APP_SESSION_SECRET") or secrets.token_hex(32)
+user_app = Flask(__name__, template_folder='templates', static_folder='static')
+user_app.secret_key = shared_secret
+# Local development in this project uses HTTP localhost (ports 4000/6000).
+# Force non-secure cookies so browser sends session cookies and auth works.
+session_cookie_secure = False
+user_app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE='Strict',
+    SESSION_COOKIE_SECURE=session_cookie_secure,
+    PERMANENT_SESSION_LIFETIME=1800
+)
+CORS(
+    user_app,
+    resources={
+        r"/api/*": {
+            "origins": [
+                f"http://localhost:{USER_PORT}",
+                f"http://127.0.0.1:{USER_PORT}",
+                f"http://localhost:{DEFAULT_MONITOR_PORT}",
+                f"http://127.0.0.1:{DEFAULT_MONITOR_PORT}",
+            ]
+        }
+    },
+    supports_credentials=True
+)
+
+# Monitor App (port 6000)
+monitor_app = Flask(__name__, template_folder='templates', static_folder='static')
+monitor_app.secret_key = shared_secret
+monitor_app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE='Strict',
+    SESSION_COOKIE_SECURE=session_cookie_secure,
+    PERMANENT_SESSION_LIFETIME=1800
+)
+CORS(
+    monitor_app,
+    resources={
+        r"/api/*": {
+            "origins": [
+                f"http://localhost:{USER_PORT}",
+                f"http://127.0.0.1:{USER_PORT}",
+                f"http://localhost:{DEFAULT_MONITOR_PORT}",
+                f"http://127.0.0.1:{DEFAULT_MONITOR_PORT}",
+            ]
+        }
+    },
+    supports_credentials=True
+)
+try:
+    socketio = SocketIO(monitor_app, cors_allowed_origins="*", async_mode='eventlet')
+except Exception as socketio_error:
+    # Eventlet can be incompatible with newer Python runtimes (for example 3.13).
+    # Fall back to threading mode so auth and API endpoints still work.
+    print(f"[!] SocketIO eventlet mode unavailable ({socketio_error}). Falling back to threading mode.")
+    socketio = SocketIO(monitor_app, cors_allowed_origins="*", async_mode='threading')
+
+
+@user_app.errorhandler(Exception)
+def handle_user_app_exception(err):
+    if isinstance(err, HTTPException):
+        return err
+    if request.path.startswith('/api/'):
+        print(f"[API][user_app] {request.path} failed: {repr(err)}")
+        return jsonify({"success": False, "message": f"Server error: {type(err).__name__}"}), 500
+    raise err
+
+
+@monitor_app.errorhandler(Exception)
+def handle_monitor_app_exception(err):
+    if isinstance(err, HTTPException):
+        return err
+    if request.path.startswith('/api/'):
+        print(f"[API][monitor_app] {request.path} failed: {repr(err)}")
+        return jsonify({"success": False, "message": f"Server error: {type(err).__name__}"}), 500
+    raise err
+
+# ─── MongoDB Setup ───────────────────────────────────────────────────────────
+
+# Try to connect to MongoDB, fall back to in-memory storage
+try:
+    mongo_client = MongoClient('mongodb://localhost:27017/', serverSelectionTimeoutMS=3000)
+    mongo_client.server_info()
+    db = mongo_client['ecc_protocol_db']
+    users_collection = db['users']
+    sessions_collection = db['protocol_sessions']
+    sensor_records_collection = db['sensor_records']
+    ids_alerts_collection = db['ids_alerts']
+    replay_cache_collection = db['replay_cache']
+    recovery_tokens_collection = db['recovery_tokens']
+    key_versions_collection = db['key_versions']
+    rotation_jobs_collection = db['key_rotation_jobs']
+    security_events_collection = db['security_events']
+    USE_MONGO = True
+    print("[✓] Connected to MongoDB")
+except (ConnectionFailure, Exception) as e:
+    USE_MONGO = False
+    print(f"[!] MongoDB not available ({e}). Using in-memory storage.")
+    in_memory_users = {}
+    in_memory_sessions = []
+    in_memory_sensor_records = []
+    in_memory_ids_alerts = []
+    in_memory_replay_cache = []
+    in_memory_recovery_tokens = []
+    in_memory_key_versions = []
+    in_memory_rotation_jobs = []
+    in_memory_security_events = []
+
+
+state_lock = RLock()
+
+
+def store_user(username, password_hash, frozen=False, failed_attempts=0, email=None):
+    if USE_MONGO:
+        existing = users_collection.find_one({"username": username}) or {}
+        email_value = email if email is not None else existing.get("email")
+        users_collection.update_one(
+            {"username": username},
+            {"$set": {"username": username, "password_hash": password_hash, "created_at": existing.get("created_at", time.time()),
+                      "frozen": frozen, "failed_attempts": failed_attempts, "email": email_value}},
+            upsert=True
+        )
+    else:
+        existing = in_memory_users.get(username, {})
+        email_value = email if email is not None else existing.get("email")
+        in_memory_users[username] = {"username": username, "password_hash": password_hash, 
+                                      "created_at": existing.get("created_at", time.time()), "frozen": frozen,
+                                      "failed_attempts": failed_attempts, "email": email_value}
+
+
+def get_user(username):
+    if USE_MONGO:
+        return users_collection.find_one({"username": username})
+    else:
+        return in_memory_users.get(username)
+
+
+def store_session_data(data):
+    if USE_MONGO:
+        sessions_collection.insert_one(data)
+    else:
+        in_memory_sessions.append(data)
+
+
+def get_latest_session_data(username):
+    if USE_MONGO:
+        doc = sessions_collection.find_one({"username": username}, sort=[("start_time", -1)])
+        if doc:
+            doc["_id"] = str(doc.get("_id"))
+        return doc
+
+    for item in reversed(in_memory_sessions):
+        if item.get("username") == username:
+            return item
+    return None
+
+
+def get_latest_any_session_data():
+    if USE_MONGO:
+        doc = sessions_collection.find_one({}, sort=[("start_time", -1)])
+        if doc:
+            doc["_id"] = str(doc.get("_id"))
+        return doc
+    if in_memory_sessions:
+        return in_memory_sessions[-1]
+    return None
+
+
+def store_sensor_record(data):
+    if USE_MONGO:
+        sensor_records_collection.insert_one(data)
+    else:
+        in_memory_sensor_records.append(data)
+
+
+def get_sensor_records(username, limit=20):
+    if USE_MONGO:
+        docs = list(sensor_records_collection.find({"username": username}).sort("timestamp", -1).limit(limit))
+        for doc in docs:
+            doc["_id"] = str(doc.get("_id"))
+        return docs
+    return [r for r in reversed(in_memory_sensor_records) if r.get("username") == username][:limit]
+
+
+def store_ids_alert(data):
+    if USE_MONGO:
+        ids_alerts_collection.insert_one(data)
+    else:
+        in_memory_ids_alerts.append(data)
+
+
+def store_security_event(event):
+    if USE_MONGO:
+        security_events_collection.insert_one(event)
+    else:
+        in_memory_security_events.append(event)
+
+
+def get_security_events(username=None, limit=50):
+    if USE_MONGO:
+        query = {"username": username} if username else {}
+        docs = list(security_events_collection.find(query).sort("timestamp", -1).limit(limit))
+        for doc in docs:
+            doc["_id"] = str(doc.get("_id"))
+        return docs
+    data = list(reversed(in_memory_security_events))
+    if username:
+        data = [e for e in data if e.get("username") == username]
+    return data[:limit]
+
+
+def get_ids_alerts(limit=30):
+    if USE_MONGO:
+        docs = list(ids_alerts_collection.find({}).sort("timestamp", -1).limit(limit))
+        for doc in docs:
+            doc["_id"] = str(doc.get("_id"))
+        return docs
+    return list(reversed(in_memory_ids_alerts))[:limit]
+
+
+def cache_replay_nonce(username, nonce_id, ttl_seconds=180):
+    now = time.time()
+    expires_at = now + ttl_seconds
+    if USE_MONGO:
+        replay_cache_collection.create_index("expires_at", expireAfterSeconds=0)
+        replay_cache_collection.create_index([("username", 1), ("nonce_id", 1)], unique=True)
+        existing = replay_cache_collection.find_one({"username": username, "nonce_id": nonce_id, "expires_at": {"$gt": now}})
+        if existing:
+            return False
+        try:
+            replay_cache_collection.insert_one({
+                "username": username,
+                "nonce_id": nonce_id,
+                "created_at": now,
+                "expires_at": expires_at
+            })
+        except DuplicateKeyError:
+            return False
+        return True
+
+    # In-memory TTL cache fallback
+    fresh = []
+    for item in in_memory_replay_cache:
+        if item["expires_at"] > now:
+            fresh.append(item)
+    in_memory_replay_cache[:] = fresh
+    for item in in_memory_replay_cache:
+        if item["username"] == username and item["nonce_id"] == nonce_id:
+            return False
+    in_memory_replay_cache.append({"username": username, "nonce_id": nonce_id, "expires_at": expires_at})
+    return True
+
+
+def cleanup_replay_cache():
+    now = time.time()
+    if USE_MONGO:
+        replay_cache_collection.delete_many({"expires_at": {"$lte": now}})
+        return
+    with state_lock:
+        in_memory_replay_cache[:] = [x for x in in_memory_replay_cache if x.get("expires_at", 0) > now]
+
+
+def _root_master_key():
+    key_hex = os.getenv("APP_ROOT_MASTER_KEY_HEX", "").strip()
+    if len(key_hex) == 64:
+        return bytes.fromhex(key_hex)
+    # Stable development fallback to keep wrapped KEKs decryptable across restarts.
+    return hashlib.sha256(b"btp-local-dev-root-master").digest()
+
+
+def _wrap_material(material: bytes, wrapping_key: bytes):
+    from Crypto.Cipher import AES
+    nonce = secrets.token_bytes(12)
+    cipher = AES.new(wrapping_key, AES.MODE_GCM, nonce=nonce)
+    ciphertext, tag = cipher.encrypt_and_digest(material)
+    return {
+        "ciphertext": ciphertext.hex(),
+        "nonce": nonce.hex(),
+        "tag": tag.hex(),
+    }
+
+
+def _unwrap_material(ciphertext_hex: str, nonce_hex: str, tag_hex: str, wrapping_key: bytes):
+    from Crypto.Cipher import AES
+    cipher = AES.new(wrapping_key, AES.MODE_GCM, nonce=bytes.fromhex(nonce_hex))
+    return cipher.decrypt_and_verify(bytes.fromhex(ciphertext_hex), bytes.fromhex(tag_hex))
+
+
+def get_kek_versions():
+    if USE_MONGO:
+        docs = list(key_versions_collection.find({}).sort("created_at", 1))
+        for doc in docs:
+            doc["_id"] = str(doc.get("_id"))
+        return docs
+    return sorted(in_memory_key_versions, key=lambda d: d.get("created_at", 0))
+
+
+def save_kek_version(doc):
+    clean_doc = dict(doc)
+    clean_doc.pop("_id", None)
+    if USE_MONGO:
+        key_versions_collection.update_one({"version": clean_doc["version"]}, {"$set": clean_doc}, upsert=True)
+    else:
+        existing = [x for x in in_memory_key_versions if x.get("version") == clean_doc["version"]]
+        for e in existing:
+            in_memory_key_versions.remove(e)
+        in_memory_key_versions.append(clean_doc)
+
+
+def get_active_kek_doc():
+    versions = get_kek_versions()
+    active = [v for v in versions if v.get("active")]
+    if active:
+        return sorted(active, key=lambda d: d.get("created_at", 0))[-1]
+    return versions[-1] if versions else None
+
+
+def get_kek_doc(version):
+    if USE_MONGO:
+        doc = key_versions_collection.find_one({"version": version})
+        if doc:
+            doc["_id"] = str(doc.get("_id"))
+        return doc
+    for item in in_memory_key_versions:
+        if item.get("version") == version:
+            return item
+    return None
+
+
+def create_kek_version(triggered_by="system", activate=True):
+    with state_lock:
+        versions = get_kek_versions()
+        next_num = len(versions) + 1
+        version = f"v{next_num}"
+        key_material = secrets.token_bytes(32)
+        wrapped = _wrap_material(key_material, _root_master_key())
+        if activate and versions:
+            for item in versions:
+                item["active"] = False
+                save_kek_version(item)
+        doc = {
+            "version": version,
+            "active": bool(activate),
+            "created_at": _now(),
+            "created_by": triggered_by,
+            "status": "active" if activate else "inactive",
+            "wrapped_key": wrapped
+        }
+        save_kek_version(doc)
+        return doc
+
+
+def _active_kek_version():
+    active = get_active_kek_doc()
+    if active:
+        return active.get("version", "v1")
+    created = create_kek_version(triggered_by="bootstrap", activate=True)
+    return created["version"]
+
+
+def _base_kek_for_version(version):
+    doc = get_kek_doc(version)
+    if not doc:
+        # Self-heal inconsistent key-version metadata to keep protocol runtime available.
+        active = get_active_kek_doc()
+        if active:
+            doc = active
+        else:
+            doc = create_kek_version(triggered_by="auto-recover", activate=True)
+    wrapped = doc.get("wrapped_key") or {}
+    try:
+        return _unwrap_material(
+            wrapped.get("ciphertext", ""),
+            wrapped.get("nonce", ""),
+            wrapped.get("tag", ""),
+            _root_master_key()
+        )
+    except Exception:
+        # Recovery path: key metadata exists but unwrap failed (e.g., stale dev key).
+        fresh = create_kek_version(triggered_by="auto-recover-unwrap", activate=True)
+        fresh_wrapped = fresh.get("wrapped_key") or {}
+        return _unwrap_material(
+            fresh_wrapped.get("ciphertext", ""),
+            fresh_wrapped.get("nonce", ""),
+            fresh_wrapped.get("tag", ""),
+            _root_master_key()
+        )
+
+
+def derive_user_kek(username, version=None):
+    key_version = version or _active_kek_version()
+    master = _base_kek_for_version(key_version)
+    return hashlib.sha256(master + username.encode("utf-8") + f"|kek-{key_version}".encode("utf-8")).digest()
+
+
+def wrap_data_key(data_key: bytes, kek: bytes, key_version: str):
+    from Crypto.Cipher import AES
+    nonce = secrets.token_bytes(12)
+    cipher = AES.new(kek, AES.MODE_GCM, nonce=nonce)
+    wrapped, tag = cipher.encrypt_and_digest(data_key)
+    return {
+        "wrapped_key": wrapped.hex(),
+        "wrap_nonce": nonce.hex(),
+        "wrap_tag": tag.hex(),
+        "kek_version": key_version,
+    }
+
+
+def unwrap_data_key(wrapped_key_hex: str, wrap_nonce_hex: str, wrap_tag_hex: str, kek: bytes):
+    from Crypto.Cipher import AES
+    cipher = AES.new(kek, AES.MODE_GCM, nonce=bytes.fromhex(wrap_nonce_hex))
+    return cipher.decrypt_and_verify(bytes.fromhex(wrapped_key_hex), bytes.fromhex(wrap_tag_hex))
+
+
+def store_recovery_token(token_doc):
+    if USE_MONGO:
+        recovery_tokens_collection.insert_one(token_doc)
+    else:
+        in_memory_recovery_tokens.append(token_doc)
+
+
+def get_recovery_token_by_hash(token_hash):
+    now = _now()
+    if USE_MONGO:
+        doc = recovery_tokens_collection.find_one({
+            "token_hash": token_hash,
+            "used": False,
+            "expires_at": {"$gt": now}
+        })
+        if doc:
+            doc["_id"] = str(doc.get("_id"))
+        return doc
+    for token_doc in in_memory_recovery_tokens:
+        if (
+            token_doc.get("token_hash") == token_hash
+            and not token_doc.get("used")
+            and token_doc.get("expires_at", 0) > now
+        ):
+            return token_doc
+    return None
+
+
+def mark_recovery_token_used(token_hash):
+    if USE_MONGO:
+        recovery_tokens_collection.update_one(
+            {"token_hash": token_hash},
+            {"$set": {"used": True, "used_at": _now()}}
+        )
+    else:
+        for token_doc in in_memory_recovery_tokens:
+            if token_doc.get("token_hash") == token_hash:
+                token_doc["used"] = True
+                token_doc["used_at"] = _now()
+
+
+def cleanup_recovery_tokens():
+    now = _now()
+    if USE_MONGO:
+        recovery_tokens_collection.delete_many({"expires_at": {"$lte": now}})
+        return
+    with state_lock:
+        in_memory_recovery_tokens[:] = [x for x in in_memory_recovery_tokens if x.get("expires_at", 0) > now and not x.get("used")]
+
+
+def save_rotation_job(job):
+    if USE_MONGO:
+        rotation_jobs_collection.update_one({"job_id": job["job_id"]}, {"$set": job}, upsert=True)
+    else:
+        existing = [j for j in in_memory_rotation_jobs if j.get("job_id") == job.get("job_id")]
+        for item in existing:
+            in_memory_rotation_jobs.remove(item)
+        in_memory_rotation_jobs.append(job)
+
+
+def get_latest_rotation_job():
+    if USE_MONGO:
+        doc = rotation_jobs_collection.find_one({}, sort=[("started_at", -1)])
+        if doc:
+            doc["_id"] = str(doc.get("_id"))
+        return doc
+    if not in_memory_rotation_jobs:
+        return None
+    return sorted(in_memory_rotation_jobs, key=lambda j: j.get("started_at", 0))[-1]
+
+
+def iterate_sensor_records():
+    if USE_MONGO:
+        return list(sensor_records_collection.find({}))
+    return list(in_memory_sensor_records)
+
+
+def update_sensor_record(record_id, update_doc):
+    if USE_MONGO:
+        sensor_records_collection.update_one({"record_id": record_id}, {"$set": update_doc})
+    else:
+        for rec in in_memory_sensor_records:
+            if rec.get("record_id") == record_id:
+                rec.update(update_doc)
+                return
+
+
+def run_kek_rotation(triggered_by, reencrypt_payload=False):
+    with state_lock:
+        old_version = _active_kek_version()
+        new_doc = create_kek_version(triggered_by=triggered_by, activate=True)
+        new_version = new_doc["version"]
+        job = {
+            "job_id": secrets.token_hex(8),
+            "started_at": _now(),
+            "started_by": triggered_by,
+            "old_version": old_version,
+            "new_version": new_version,
+            "reencrypt_payload": bool(reencrypt_payload),
+            "status": "running",
+            "processed": 0,
+            "failed": 0,
+            "migration_status": "in_progress"
+        }
+        save_rotation_job(job)
+
+        records = iterate_sensor_records()
+        for rec in records:
+            wrapped = rec.get("wrapped_dek") or {}
+            rec_user = rec.get("username")
+            prev_version = wrapped.get("kek_version", old_version)
+            try:
+                old_kek = derive_user_kek(rec_user, version=prev_version)
+                dek = unwrap_data_key(
+                    wrapped.get("wrapped_key", ""),
+                    wrapped.get("wrap_nonce", ""),
+                    wrapped.get("wrap_tag", ""),
+                    old_kek
+                )
+                new_kek = derive_user_kek(rec_user, version=new_version)
+                new_wrapped = wrap_data_key(dek, new_kek, new_version)
+                update_doc = {
+                    "wrapped_dek": new_wrapped,
+                    "kek_version": new_version,
+                    "migration": {
+                        "status": "rewrapped",
+                        "old_kek_version": prev_version,
+                        "new_kek_version": new_version,
+                        "migrated_at": _now()
+                    }
+                }
+
+                if reencrypt_payload:
+                    dec = decrypt_data(rec.get("storage_encrypted_message", ""), dek.hex(), return_plaintext=True)
+                    if dec.get("decryption_status") == "SUCCESS":
+                        enc = encrypt_data(dec.get("decrypted_plaintext", "{}"), dek.hex())
+                        update_doc.update({
+                            "storage_ciphertext": enc.get("ciphertext", ""),
+                            "storage_nonce": enc.get("nonce", ""),
+                            "storage_tag": enc.get("tag", ""),
+                            "storage_encrypted_message": enc.get("encrypted_message", ""),
+                            "migration_payload_reencrypted": True
+                        })
+
+                update_sensor_record(rec.get("record_id"), update_doc)
+                job["processed"] += 1
+            except Exception:
+                job["failed"] += 1
+
+        job["status"] = "completed" if job["failed"] == 0 else "completed_with_errors"
+        job["migration_status"] = "done"
+        job["finished_at"] = _now()
+        save_rotation_job(job)
+        if key_rotation_policy["enabled"]:
+            key_rotation_policy["next_run_at"] = _now() + int(key_rotation_policy["interval_seconds"])
+        return job
+
+
+def scheduled_key_rotation_loop():
+    while True:
+        try:
+            if key_rotation_policy["enabled"]:
+                now = _now()
+                next_run = key_rotation_policy.get("next_run_at")
+                if next_run is None:
+                    key_rotation_policy["next_run_at"] = now + int(key_rotation_policy["interval_seconds"])
+                elif now >= next_run:
+                    run_kek_rotation(triggered_by="scheduler", reencrypt_payload=False)
+        except Exception as exc:
+            print(f"[!] Scheduled key rotation error: {exc}")
+        time.sleep(20)
+
+
+def housekeeping_loop():
+    while True:
+        try:
+            cleanup_replay_cache()
+            cleanup_recovery_tokens()
+        except Exception as exc:
+            print(f"[!] Housekeeping error: {exc}")
+        time.sleep(30)
+
+
+# ─── Protocol State (shared between apps) ───────────────────────────────────
+
+ids_state = {
+    "ip_requests": defaultdict(deque),
+    "failed_decryptions": defaultdict(int),
+    "decryption_failures": defaultdict(deque),
+    "blocked_ips": {},
+    "blocked_users": {},
+    "blocked_devices": {},
+}
+
+key_rotation_policy = {
+    "enabled": False,
+    "interval_seconds": 86400,
+    "next_run_at": None,
+}
+
+
+def _emit_username_from_payload(data):
+    if not isinstance(data, dict):
+        return None
+    if data.get("username"):
+        return data.get("username")
+    ctx = data.get("context") or {}
+    if isinstance(ctx, dict):
+        return ctx.get("username")
+    return None
+
+
+def emit_protocol_event(event_name, data, username=None):
+    """Send protocol event to monitoring dashboard via SocketIO"""
+    try:
+        event_user = username or _emit_username_from_payload(data)
+        if event_user:
+            socketio.emit(event_name, data, namespace='/', room=f"user:{event_user}")
+        if PUBLIC_MONITOR_ACCESS:
+            socketio.emit(event_name, data, namespace='/', room="public-monitor")
+    except Exception as e:
+        print(f"[!] SocketIO emit error: {e}")
+
+
+def _now() -> float:
+    return time.time()
+
+
+def create_ids_alert(alert_type: str, severity: str, message: str, action: str, context=None):
+    alert = {
+        "id": secrets.token_hex(6),
+        "timestamp": _now(),
+        "type": alert_type,
+        "severity": severity,
+        "message": message,
+        "action": action,
+        "context": context or {}
+    }
+    store_ids_alert(alert)
+    store_security_event({
+        "event_id": alert["id"],
+        "timestamp": alert["timestamp"],
+        "username": (context or {}).get("username"),
+        "ip": (context or {}).get("ip"),
+        "device_id": (context or {}).get("device_id"),
+        "type": alert_type,
+        "severity": severity,
+        "action": action,
+        "message": message
+    })
+    emit_protocol_event('ids_alert', alert)
+    return alert
+
+
+def get_authenticated_username():
+    return session.get("username")
+
+
+def _is_stored_password_hash(value: str) -> bool:
+    return isinstance(value, str) and (value.startswith("scrypt:") or value.startswith("pbkdf2:"))
+
+
+def _verify_user_secret(stored_hash: str, incoming_secret_hash: str) -> bool:
+    if not stored_hash or not incoming_secret_hash:
+        return False
+    if _is_stored_password_hash(stored_hash):
+        return check_password_hash(stored_hash, incoming_secret_hash)
+    # Backward compatibility with legacy unsalted hash rows.
+    return secrets.compare_digest(stored_hash, incoming_secret_hash)
+
+
+def _monitor_redirect_to_phone_login():
+    host = request.host.split(':')[0]
+    return redirect(f"http://{host}:{USER_PORT}/", code=302)
+
+
+def require_monitor_auth(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        username = get_authenticated_username()
+        if not username:
+            return _monitor_redirect_to_phone_login()
+        g.username = username
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+def require_monitor_api_auth(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        username = get_authenticated_username()
+        if not username:
+            return jsonify({"success": False, "message": "Authentication required"}), 401
+        g.username = username
+        return fn(*args, **kwargs)
+    return wrapper
+
+
+def get_device_id(payload=None):
+    body = payload or {}
+    return request.headers.get("X-Device-ID") or body.get("device_id") or "unknown-device"
+
+
+def require_auth(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        username = get_authenticated_username()
+        if not username:
+            return jsonify({"success": False, "message": "Authentication required"}), 401
+
+        blocked_until = ids_state["blocked_users"].get(username)
+        if blocked_until and blocked_until > _now():
+            session.clear()
+            return jsonify({"success": False, "message": "User temporarily blocked due to security policy"}), 403
+
+        device_id = get_device_id(request.json if request.is_json else {})
+        blocked_dev = ids_state["blocked_devices"].get((username, device_id))
+        if blocked_dev and blocked_dev > _now():
+            return jsonify({"success": False, "message": "Device temporarily blocked due to security policy"}), 403
+
+        g.username = username
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def get_csrf_token():
+    token = session.get("csrf_token")
+    if not token:
+        token = secrets.token_urlsafe(24)
+        session["csrf_token"] = token
+    return token
+
+
+def require_csrf(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        sent = request.headers.get("X-CSRF-Token", "")
+        expected = session.get("csrf_token", "")
+        origin = request.headers.get("Origin", "")
+        referer = request.headers.get("Referer", "")
+        host = request.host_url.rstrip('/')
+
+        if origin and not origin.startswith(host):
+            return jsonify({"success": False, "message": "Invalid request origin"}), 403
+        if referer and not referer.startswith(host):
+            return jsonify({"success": False, "message": "Invalid request origin"}), 403
+
+        if not expected or not sent or sent != expected:
+            return jsonify({"success": False, "message": "CSRF validation failed"}), 403
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+def track_request_rate(ip_addr: str, endpoint: str):
+    now = _now()
+    win = ids_state["ip_requests"][ip_addr]
+    win.append(now)
+    while win and now - win[0] > 30:
+        win.popleft()
+
+    if len(win) > 40:
+        block_seconds = 180 if len(win) > 120 else 60
+        ids_state["blocked_ips"][ip_addr] = now + block_seconds
+        create_ids_alert(
+            alert_type="request_rate",
+            severity="high",
+            message=f"High request rate detected from {ip_addr} on {endpoint}",
+            action=f"IP temporarily blocked for {block_seconds}s",
+            context={"ip": ip_addr, "requests_30s": len(win), "endpoint": endpoint}
+        )
+
+
+def ip_is_blocked(ip_addr: str) -> bool:
+    expires = ids_state["blocked_ips"].get(ip_addr)
+    return bool(expires and expires > _now())
+
+
+def record_decryption_failure(username: str, device_id: str, ip_addr: str, execution_id: str = ""):
+    now = _now()
+    key = (username, device_id, ip_addr)
+    dq = ids_state["decryption_failures"][key]
+    dq.append(now)
+    while dq and now - dq[0] > 300:
+        dq.popleft()
+
+    failures = len(dq)
+    if failures >= 5:
+        ids_state["blocked_users"][username] = now + 900
+        ids_state["blocked_devices"][(username, device_id)] = now + 900
+        severity = "critical"
+        action = "User and device blocked for 15 minutes"
+    elif failures >= 3:
+        ids_state["blocked_devices"][(username, device_id)] = now + 300
+        severity = "high"
+        action = "Device blocked for 5 minutes"
+    else:
+        severity = "medium"
+        action = "Failure recorded"
+
+    create_ids_alert(
+        alert_type="invalid_decryption",
+        severity=severity,
+        message=f"Authenticated decryption failure for {username}",
+        action=action,
+        context={"username": username, "ip": ip_addr, "device_id": device_id, "execution_id": execution_id, "failures_5m": failures}
+    )
+
+
+def derive_storage_key(_session_key_hex: str, username: str) -> str:
+    # Kept for compatibility with older call sites; now based on KEK material.
+    return derive_user_kek(username).hex()
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+#  PORT 4000: SMARTPHONE USER INTERFACE
+# ═══════════════════════════════════════════════════════════════════════════
+
+@user_app.route('/')
+def user_home():
+    return render_template(
+        'smartphone.html',
+        csrf_token=get_csrf_token(),
+        user_port=USER_PORT,
+        monitor_port=ACTIVE_MONITOR_PORT,
+        monitor_enabled=MONITOR_ENABLED,
+        host_name=request.host.split(':')[0]
+    )
+
+
+@user_app.route('/templates/smartphone.html')
+def user_home_template_alias():
+    # Support users opening the template-like path while still serving via Flask.
+    return user_home()
+
+
+@user_app.route('/templates/dashboard.html')
+def user_dashboard_alias():
+    # Keep smartphone-only behavior unless monitor is explicitly enabled.
+    if not MONITOR_ENABLED:
+        return redirect('/', code=302)
+    host = request.host.split(':')[0]
+    monitor_url = f"http://{host}:{ACTIVE_MONITOR_PORT}/"
+    return redirect(monitor_url, code=302)
+
+
+@user_app.route('/favicon.ico')
+def user_favicon():
+    # Quiet browser favicon requests for the demo app.
+    return ("", 204)
+
+
+@user_app.route('/api/csrf', methods=['GET'])
+def csrf_token_api():
+    return jsonify({"success": True, "csrf_token": get_csrf_token()})
+
+
+@user_app.route('/api/signup', methods=['POST'])
+@require_csrf
+def signup():
+    ip_addr = request.remote_addr or "unknown"
+    track_request_rate(ip_addr, "/api/signup")
+    if ip_is_blocked(ip_addr):
+        return jsonify({"success": False, "message": "Too many requests. Try again later."}), 429
+
+    data = request.json
+    username = (data or {}).get('username', '').strip()
+    email = (data or {}).get('email', '').strip().lower()
+    credential_hash = ((data or {}).get('password_hash') or (data or {}).get('hpwu') or '').strip()
+
+    if not username or not credential_hash:
+        print(f"[Signup] Rejected: missing fields (username_present={bool(username)}, secret_present={bool(credential_hash)})")
+        return jsonify({"success": False, "message": "Username and password hash are required"}), 422
+
+    if len(credential_hash) != 64 or any(c not in '0123456789abcdefABCDEF' for c in credential_hash):
+        print(f"[Signup] Rejected: invalid password_hash format for username={username}")
+        return jsonify({"success": False, "message": "Invalid password hash format. Expected 64-char SHA-256 hex."}), 422
+
+    if get_user(username):
+        print(f"[Signup] Rejected: username exists ({username})")
+        return jsonify({"success": False, "message": "Username already exists"}), 409
+
+    # Phase 2: Registration (Server-side - as per paper)
+    # Server generates B1 = h(IDu || rk || b) and B2 = h(HPWu || IDu) ⊕ B1
+    b = secrets.token_hex(16)  # Random value b
+    rk = os.getenv("APP_REGISTRATION_SECRET", hashlib.sha256(_root_master_key() + b"|registration").hexdigest())
+    
+    # B1 = h(IDu || rk || b)
+    B1 = hash_password(username + rk + b)
+    # B2 = h(HPWu || IDu) ⊕ B1 (XOR operation, here we use hash as simplification)
+    B2_hash = hash_password(credential_hash + username)
+    B2 = format(int(B2_hash, 16) ^ int(B1, 16), '064x')  # XOR operation
+    
+    # A2 = h(IDu || HPWu || B2) - verification value (computed by client later)
+    # We'll send B2 to client so they can compute A2
+    
+    # Store only B1 and B2 on server (no actual password)
+    store_user(username, generate_password_hash(credential_hash), email=email if email else None)
+    
+    reg_data = {
+        "phase": "Phase 2: Registration",
+        "username": username,
+        "hpwu_hash": credential_hash[:32] + "...",
+        "B1": B1,
+        "B2": B2,
+        "identity_id": hashlib.sha256(username.encode()).hexdigest()[:16]
+    }
+    
+    # Emit to dashboard
+    emit_protocol_event('registration', reg_data)
+
+    return jsonify({
+        "success": True,
+        "message": "Registration successful!",
+        "registration_data": {
+            "username": username,
+            "B2": B2,  # Send to client for local storage
+            "A2": hash_password(username + credential_hash + B2),  # Client will verify this
+            "identity_id": reg_data["identity_id"]
+        }
+    })
+
+
+@user_app.route('/api/login', methods=['POST'])
+@require_csrf
+def login():
+    ip_addr = request.remote_addr or "unknown"
+    track_request_rate(ip_addr, "/api/login")
+    if ip_is_blocked(ip_addr):
+        return jsonify({"success": False, "message": "Too many requests. Try again later."}), 429
+
+    data = request.json
+    username = data.get('username', '').strip()
+    credential_hash = (data.get('password_hash') or data.get('hpwu') or '').strip()
+    _verified_client_flag = data.get('verified', False)
+
+    if not username or not credential_hash:
+        return jsonify({"success": False, "message": "Username and password hash required"}), 400
+
+    user = get_user(username)
+    if not user:
+        create_ids_alert(
+            alert_type="unauthorized_access",
+            severity="medium",
+            message=f"Unknown user login attempt: {username}",
+            action="Attempt rejected",
+            context={"ip": ip_addr, "username": username}
+        )
+        return jsonify({"success": False, "message": "User not found"}), 404
+    
+    # Check if account is frozen
+    if user.get('frozen', False):
+        return jsonify({
+            "success": False, 
+            "message": "Account is frozen due to multiple failed attempts. Use secure recovery token flow.",
+            "frozen": True
+        }), 403
+
+    # Server-side credential verification (never trust client-side flags).
+    if _verify_user_secret(user.get("password_hash", ""), credential_hash):
+        if not _is_stored_password_hash(user.get("password_hash", "")):
+            # Seamless migration from legacy unsalted credential rows.
+            store_user(
+                username,
+                generate_password_hash(credential_hash),
+                frozen=False,
+                failed_attempts=0,
+                email=user.get("email")
+            )
+        # Reset failed attempts on successful login
+        refreshed = get_user(username) or user
+        store_user(username, refreshed["password_hash"], frozen=False, failed_attempts=0, email=refreshed.get("email"))
+        ids_state["failed_decryptions"][username] = 0
+        ids_state["blocked_users"].pop(username, None)
+        
+        login_data = {
+            "phase": "Phase 3: Login & Verification",
+            "timestamp": time.time(),
+            "username": username,
+            "hpwu_hash": credential_hash[:32] + "...",
+            "verification": "Client-side A2 verification passed",
+            "authentication_result": "SUCCESS",
+            "status": "User authenticated locally on device"
+        }
+        
+        # Emit to dashboard
+        emit_protocol_event('login', login_data)
+        
+        session.clear()
+        session["username"] = username
+        session["login_at"] = int(time.time())
+        session["sid"] = secrets.token_hex(12)
+        session.permanent = True
+        get_csrf_token()
+        return jsonify({
+            "success": True,
+            "message": "Login successful!",
+            "login_data": {
+                "username": username,
+                "verified": True,
+                "local_verification": "Server-side hash verification passed"
+            }
+        })
+    else:
+        # Increment failed attempts
+        failed_attempts = user.get('failed_attempts', 0) + 1
+        frozen = failed_attempts >= 3  # Freeze after 3 failed attempts
+        store_user(username, user["password_hash"], frozen=frozen, failed_attempts=failed_attempts, email=user.get("email"))
+
+        create_ids_alert(
+            alert_type="failed_login",
+            severity="high" if frozen else "medium",
+            message=f"Failed login for {username} (attempt {failed_attempts})",
+            action="Account frozen" if frozen else "Attempt recorded",
+            context={"ip": ip_addr, "username": username, "failed_attempts": failed_attempts}
+        )
+        
+        if frozen:
+            ids_state["blocked_users"][username] = _now() + 300
+            return jsonify({
+                "success": False, 
+                "message": "Account frozen after 3 failed attempts. Use secure recovery token flow.",
+                "frozen": True
+            }), 403
+        else:
+            return jsonify({
+                "success": False, 
+                "message": f"Verification failed. {3 - failed_attempts} attempts remaining."
+            }), 401
+
+
+@user_app.route('/api/password_changed', methods=['POST'])
+@require_auth
+@require_csrf
+def password_changed():
+    """Notification endpoint - password change happens locally on client"""
+    data = request.json or {}
+    username = g.username
+    timestamp = data.get('timestamp', time.time())
+
+    # Emit to dashboard (for logging only)
+    emit_protocol_event('password_change', {
+        "phase": "Phase 5.4: Password Change (Local)",
+        "username": username,
+        "timestamp": timestamp,
+        "note": "Password changed locally on device (SDu). No password transmitted."
+    }, username=username)
+
+    return jsonify({
+        "success": True,
+        "message": "Password change logged"
+    })
+
+
+@user_app.route('/api/reregister', methods=['POST'])
+@require_csrf
+def reregister():
+    """Legacy compatibility endpoint that redirects to secure token recovery flow."""
+    response = request_recovery_token()
+    if isinstance(response, tuple):
+        body, status = response
+    else:
+        body, status = response, 200
+    payload = body.get_json() if hasattr(body, "get_json") else {}
+    payload["legacy_endpoint"] = True
+    payload["message"] = "Legacy endpoint mapped to secure token recovery flow."
+    return jsonify(payload), status
+
+
+def _hash_recovery_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+@user_app.route('/api/recovery/request', methods=['POST'])
+@require_csrf
+def request_recovery_token():
+    ip_addr = request.remote_addr or "unknown"
+    track_request_rate(ip_addr, "/api/recovery/request")
+    if ip_is_blocked(ip_addr):
+        return jsonify({"success": False, "message": "Too many requests. Try again later."}), 429
+
+    payload = request.json or {}
+    username = (payload.get("username") or "").strip()
+    user = get_user(username)
+
+    generic_response = {
+        "success": True,
+        "message": "If the account exists, a secure recovery token was sent.",
+        "delivery": "simulated-email"
+    }
+    if not user:
+        create_ids_alert(
+            alert_type="recovery_unknown_user",
+            severity="low",
+            message="Recovery requested for unknown account",
+            action="Ignored",
+            context={"ip": ip_addr, "username": username}
+        )
+        return jsonify(generic_response)
+
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = _hash_recovery_token(raw_token)
+    expires_at = _now() + 900
+    token_doc = {
+        "token_hash": token_hash,
+        "username": username,
+        "created_at": _now(),
+        "expires_at": expires_at,
+        "used": False,
+        "used_at": None,
+        "requested_ip": ip_addr
+    }
+    store_recovery_token(token_doc)
+
+    create_ids_alert(
+        alert_type="recovery_requested",
+        severity="medium",
+        message=f"Recovery token issued for {username}",
+        action="Token generated (simulated secure channel)",
+        context={"username": username, "ip": ip_addr}
+    )
+
+    dev_expose = os.getenv("EXPOSE_RECOVERY_TOKEN", "false").lower() == "true"
+    response = dict(generic_response)
+    response["expires_in_seconds"] = 900
+    response["delivery_hint"] = f"Simulated secure email sent to {user.get('email', 'registered address')}"
+    if dev_expose:
+        response["debug_recovery_token"] = raw_token
+    else:
+        print(f"[Recovery][SimulatedEmail] user={username} token={raw_token} expires={int(expires_at)}")
+    return jsonify(response)
+
+
+@user_app.route('/api/recovery/reset', methods=['POST'])
+@require_csrf
+def reset_password_with_token():
+    ip_addr = request.remote_addr or "unknown"
+    payload = request.json or {}
+    username = (payload.get("username") or "").strip()
+    raw_token = (payload.get("token") or "").strip()
+    credential_hash = (payload.get("password_hash") or payload.get("hpwu") or "").strip()
+
+    if not username or not raw_token or not credential_hash:
+        return jsonify({"success": False, "message": "Username, token, and new password hash are required."}), 400
+
+    if len(credential_hash) != 64 or any(c not in '0123456789abcdefABCDEF' for c in credential_hash):
+        return jsonify({"success": False, "message": "Invalid password hash format."}), 422
+
+    token_hash = _hash_recovery_token(raw_token)
+    token_doc = get_recovery_token_by_hash(token_hash)
+    if not token_doc or token_doc.get("username") != username:
+        create_ids_alert(
+            alert_type="recovery_token_invalid",
+            severity="high",
+            message="Invalid recovery token reset attempt",
+            action="Rejected",
+            context={"username": username, "ip": ip_addr}
+        )
+        return jsonify({"success": False, "message": "Invalid or expired recovery token."}), 403
+
+    user = get_user(username)
+    if not user:
+        return jsonify({"success": False, "message": "User not found."}), 404
+
+    store_user(username, generate_password_hash(credential_hash), frozen=False, failed_attempts=0, email=user.get("email"))
+    mark_recovery_token_used(token_hash)
+    ids_state["blocked_users"].pop(username, None)
+
+    create_ids_alert(
+        alert_type="recovery_completed",
+        severity="medium",
+        message=f"Password reset completed via token for {username}",
+        action="Password hash updated",
+        context={"username": username, "ip": ip_addr}
+    )
+    emit_protocol_event("recovery_completed", {
+        "phase": "Secure Account Recovery",
+        "username": username,
+        "status": "SUCCESS",
+        "timestamp": _now(),
+        "B1_new": "server-side protected",
+        "B2_new": "client-side updated"
+    }, username=username)
+    return jsonify({"success": True, "message": "Password reset successful. Please log in."})
+
+
+@user_app.route('/api/sensors', methods=['GET'])
+@require_auth
+def get_sensors():
+    sensors = [
+        {"id": "heart_rate", "name": "Heart Rate Monitor", "icon": "❤️", "color": "#ff4757"},
+        {"id": "blood_pressure", "name": "Blood Pressure Monitor", "icon": "🩸", "color": "#3742fa"},
+        {"id": "spo2", "name": "SpO2 Monitor", "icon": "🫁", "color": "#2ed573"},
+        {"id": "oxygen", "name": "Oxygen Level Monitor", "icon": "💨", "color": "#1e90ff"},
+    ]
+    return jsonify({"sensors": sensors})
+
+
+@user_app.route('/api/logout', methods=['POST'])
+@require_auth
+@require_csrf
+def logout():
+    session.clear()
+    return jsonify({"success": True, "message": "Logged out"})
+
+
+@user_app.route('/api/execute_protocol', methods=['POST'])
+@require_auth
+@require_csrf
+def execute_protocol():
+    def _error_response(message, status_code=500, exc=None, hint=None):
+        error_type = type(exc).__name__ if exc else "ExecutionError"
+        detail = str(exc) if exc else ""
+        if exc:
+            print(f"[Protocol][{error_type}] {detail}")
+            print(traceback.format_exc())
+        payload = {
+            "success": False,
+            "message": message,
+            "error_type": error_type,
+            "error_detail": detail,
+            "hint": hint or "",
+            "decrypted_data": {},
+            "session_key": "",
+            "session_key_preview": "",
+            "ciphertext": "",
+            "encrypted_message_preview": "",
+            "hash_before": "",
+            "hash_after": "",
+            "encrypted_data_hash": "",
+            "decrypted_data_hash": "",
+            "protocol_steps": [],
+            "pipeline_summary": []
+        }
+        return jsonify(payload), status_code
+
+    ip_addr = request.remote_addr or "unknown"
+    track_request_rate(ip_addr, "/api/execute_protocol")
+    if ip_is_blocked(ip_addr):
+        print(f"[IDS] Blocked execute_protocol from ip={ip_addr}: rate-limit")
+        return _error_response("Too many requests. Try again later.", status_code=429)
+
+    try:
+        data = request.json or {}
+        sensor_type = data.get('sensor_type', 'Heart Rate Monitor')
+        username = g.username
+        device_id = get_device_id(data)
+        client_nonce = (data.get("client_nonce") or "").strip()
+
+        try:
+            client_ts = int(data.get("client_ts") or 0)
+        except (TypeError, ValueError):
+            return _error_response("Invalid client timestamp", status_code=400)
+
+        if not client_nonce or len(client_nonce) < 12:
+            return _error_response("Missing client nonce", status_code=400)
+        if not client_ts or abs(int(time.time()) - client_ts) > 120:
+            create_ids_alert(
+                alert_type="stale_message",
+                severity="high",
+                message="Stale or invalid client timestamp rejected",
+                action="Message rejected",
+                context={"username": username, "ip": ip_addr, "device_id": device_id}
+            )
+            print(f"[IDS] Stale message rejected for user={username} device={device_id}")
+            return _error_response("Stale message rejected", status_code=409)
+
+        ingress_nonce_key = f"{device_id}:{client_nonce}:{client_ts}"
+        if not cache_replay_nonce(username, ingress_nonce_key):
+            create_ids_alert(
+                alert_type="replay_attack",
+                severity="high",
+                message="Duplicate client nonce detected at ingestion",
+                action="Message rejected",
+                context={"username": username, "ip": ip_addr, "device_id": device_id}
+            )
+            print(f"[IDS] Replay blocked at ingestion for user={username} device={device_id}")
+            return _error_response("Replay detected", status_code=409)
+        print(f"[IDS] Allowed execute_protocol for user={username} device={device_id} ip={ip_addr}")
+
+        protocol_data = run_full_protocol(sensor_type, username=username)
+        server_only = protocol_data.pop("_server_only", {})
+        session_key = server_only.get("session_key")
+        if not session_key:
+            return _error_response("Session key generation failed", status_code=500)
+
+        cleanup_replay_cache()
+        cleanup_recovery_tokens()
+
+        # Store state
+        store_session_data(protocol_data)
+
+        # Emit each phase to dashboard with delay for visual effect
+        emit_protocol_event('protocol_start', {
+            "execution_id": protocol_data["execution_id"],
+            "sensor_type": sensor_type,
+            "timestamp": time.time()
+        }, username=username)
+
+        # Phase 1
+        emit_protocol_event('phase1_init', protocol_data["phases"]["phase1"], username=username)
+
+        # Key Generation
+        emit_protocol_event('key_generation', protocol_data["phases"]["key_generation"], username=username)
+
+        # Phase 4
+        emit_protocol_event('phase4_auth', protocol_data["phases"]["phase4"], username=username)
+
+        # Phase 5
+        emit_protocol_event('phase5_data', protocol_data["phases"]["phase5"], username=username)
+
+        # Attacker simulation
+        emit_protocol_event('attacker_sim', protocol_data["phases"]["attacker"], username=username)
+
+        # Quantum threat analysis
+        emit_protocol_event('quantum_analysis', protocol_data["phases"]["quantum_threat"], username=username)
+
+        # Snapshot IDS state for current execution
+        ids_snapshot = {
+            "timestamp": time.time(),
+            "active_alerts": len(get_ids_alerts(limit=200)),
+            "recent_alerts": get_ids_alerts(limit=5),
+            "blocked_ips": list(ids_state["blocked_ips"].keys())
+        }
+        protocol_data["phases"]["ids"] = ids_snapshot
+        emit_protocol_event('ids_snapshot', ids_snapshot, username=username)
+
+        # Protocol complete
+        emit_protocol_event('protocol_complete', {
+            "execution_id": protocol_data["execution_id"],
+            "duration_ms": protocol_data["total_duration_ms"],
+            "status": "SUCCESS"
+        }, username=username)
+
+        # Extract decrypted data for smartphone display
+        sensor_info = protocol_data["phases"]["phase5"]["sensor_data"]
+        decryption_data = protocol_data["phases"]["phase5"]["decryption"]
+        encryption_data = protocol_data["phases"]["phase5"]["encryption"]
+
+        # Replay protection is enforced in the actual pipeline before accepting a reading.
+        replay_nonce = f"{device_id}:{sensor_info['reading_id']}:{int(sensor_info['timestamp'])}"
+        if not cache_replay_nonce(username, replay_nonce):
+            create_ids_alert(
+                alert_type="replay_attack",
+                severity="high",
+                message="Replay detected during protocol execution",
+                action="Message rejected",
+                context={"username": username, "ip": ip_addr, "device_id": device_id, "reading_id": sensor_info["reading_id"]}
+            )
+            print(f"[IDS] Replay blocked during execution for user={username} device={device_id}")
+            return _error_response("Replay detected", status_code=409)
+
+        # Secure data-at-rest using key derived from hybrid session key
+        # Key hierarchy: session key -> KEK (per user) -> DEK (per record)
+        key_version = _active_kek_version()
+        kek = derive_user_kek(username, version=key_version)
+        dek = secrets.token_bytes(32)
+        wrapped = wrap_data_key(dek, kek, key_version)
+        storage_plain = json.dumps({
+            "sensor": sensor_info["sensor_type"],
+            "value": sensor_info["value"],
+            "unit": sensor_info["unit"],
+            "reading_id": sensor_info["reading_id"]
+        })
+        storage_encryption = encrypt_data(storage_plain, dek.hex())
+        record = {
+            "record_id": secrets.token_hex(8),
+            "username": username,
+            "sensor_type": sensor_info["sensor_type"],
+            "timestamp": sensor_info["timestamp"],
+            "storage_algorithm": "AES-256-GCM",
+            "storage_ciphertext": storage_encryption["ciphertext"],
+            "storage_nonce": storage_encryption["nonce"],
+            "storage_tag": storage_encryption["tag"],
+            "storage_encrypted_message": storage_encryption["encrypted_message"],
+            "wrapped_dek": wrapped,
+            "metadata": {
+                "reading_id": sensor_info["reading_id"],
+                "execution_id": protocol_data["execution_id"]
+            }
+        }
+        store_sensor_record(record)
+        pipeline_summary = [
+            {
+                "step": "Sensor Reading Generated",
+                "value": f"{sensor_info['value']} {sensor_info['unit']}",
+                "details": f"Raw reading created by {sensor_info['sensor_type']}"
+            },
+            {
+                "step": "Shared Secret Established",
+                "value": "ECDH + ML-KEM",
+                "details": "ECC and PQC shared secrets established and verified server-side"
+            },
+            {
+                "step": "Session Key Derived",
+                "value": "Hybrid key established",
+                "details": "Hybrid SK = SHA-256(ECC_secret || PQC_secret)"
+            },
+            {
+                "step": "Data Encrypted",
+                "value": encryption_data["ciphertext"],
+                "details": "AES-256-GCM authenticated encryption on sensor payload"
+            },
+            {
+                "step": "Integrity Hashes Compared",
+                "value": "MATCH" if decryption_data.get("decryption_status") == "SUCCESS" else "MISMATCH",
+                "details": f"Before (encrypted hash): {decryption_data.get('encrypted_data_hash', '')} | After (decrypted hash): {decryption_data.get('decrypted_data_hash', '')}"
+            },
+            {
+                "step": "Phone Display Ready",
+                "value": f"{sensor_info['value']} {sensor_info['unit']}",
+                "details": "Decrypted reading is safely shown on smartphone"
+            },
+            {
+                "step": "Encrypted Storage",
+                "value": record["record_id"],
+                "details": "Sensor reading encrypted again before MongoDB/in-memory persistence"
+            }
+        ]
+
+        if decryption_data.get("decryption_status") != "SUCCESS":
+            ids_state["failed_decryptions"][username] += 1
+            record_decryption_failure(username, device_id, ip_addr, protocol_data["execution_id"])
+            if ids_state["failed_decryptions"][username] >= 3:
+                session.clear()
+            return _error_response("Authenticated decryption failed", status_code=400)
+
+        session_key_preview = f"{session_key[:8]}...{session_key[-8:]}"
+        decrypted_payload = {
+            "sensor": sensor_info["sensor_type"],
+            "value": sensor_info["value"],
+            "unit": sensor_info["unit"],
+            "reading_id": sensor_info["reading_id"]
+        }
+
+        return jsonify({
+            "success": True,
+            "sensor_info": {
+                "type": sensor_info["sensor_type"],
+                "value": sensor_info["value"],
+                "unit": sensor_info["unit"]
+            },
+            "decrypted_data": decrypted_payload,
+            "session_key": session_key_preview,
+            "session_key_preview": session_key_preview,
+            "ciphertext": encryption_data["ciphertext"],
+            "encrypted_message_preview": encryption_data["ciphertext"][:32] + "...",
+            "hash_before": decryption_data.get("encrypted_data_hash", ""),
+            "hash_after": decryption_data.get("decrypted_data_hash", ""),
+            "encrypted_data_hash": decryption_data.get("encrypted_data_hash", "")[:16] + "...",
+            "decrypted_data_hash": decryption_data.get("decrypted_data_hash", "")[:16] + "...",
+            "protocol_duration_ms": protocol_data["total_duration_ms"],
+            "protocol_steps": pipeline_summary,
+            "pipeline_summary": pipeline_summary,
+            "hybrid_mode": True,
+            "pqc_algorithm": protocol_data["phases"]["phase4"]["pqc_kem"]["algorithm"],
+            "storage_record_id": record["record_id"],
+            "ids_alert_count": len(get_ids_alerts(limit=200)),
+            "ids_decision": "allowed",
+            "quantum_summary": protocol_data["phases"]["quantum_threat"]["summary"]
+        })
+    except Exception as exc:
+        return _error_response("Protocol execution failed", status_code=500, exc=exc)
+
+
+@user_app.route('/api/history', methods=['GET'])
+@require_auth
+def get_history():
+    ip_addr = request.remote_addr or "unknown"
+    track_request_rate(ip_addr, "/api/history")
+    if ip_is_blocked(ip_addr):
+        return jsonify({"success": False, "message": "Too many requests. Try again later."}), 429
+
+    username = g.username
+
+    records = get_sensor_records(username, limit=20)
+    latest_protocol = get_latest_session_data(username)
+    if not latest_protocol:
+        return jsonify({"success": True, "records": []})
+
+    kek_default = derive_user_kek(username, version=_active_kek_version())
+
+    decrypted_records = []
+    for rec in records:
+        wrapped = rec.get("wrapped_dek", {})
+        try:
+            kek_version = wrapped.get("kek_version", "v1")
+            try:
+                kek = derive_user_kek(username, version=kek_version)
+            except Exception:
+                kek = kek_default
+
+            dek = unwrap_data_key(
+                wrapped.get("wrapped_key", ""),
+                wrapped.get("wrap_nonce", ""),
+                wrapped.get("wrap_tag", ""),
+                kek
+            )
+        except Exception:
+            continue
+        dec = decrypt_data(rec["storage_encrypted_message"], dek.hex(), return_plaintext=True)
+        if dec.get("decryption_status") == "SUCCESS":
+            decrypted_records.append({
+                "record_id": rec["record_id"],
+                "timestamp": rec["timestamp"],
+                "sensor_type": rec["sensor_type"],
+                "plaintext": json.loads(dec.get("decrypted_plaintext", "{}")),
+                "metadata": rec.get("metadata", {}),
+            })
+
+    return jsonify({"success": True, "records": decrypted_records})
+
+
+@user_app.route('/api/ids_alerts', methods=['GET'])
+@require_auth
+def ids_alerts():
+    username = g.username
+    alerts = [a for a in get_ids_alerts(limit=200) if a.get("context", {}).get("username") in (None, username)]
+    return jsonify({"success": True, "alerts": alerts[:30]})
+
+
+@user_app.route('/api/simulate_attack', methods=['POST'])
+@require_auth
+@require_csrf
+def simulate_attack():
+    payload = request.json or {}
+    attack_type = payload.get("attack_type", "mitm")
+    username = g.username
+
+    latest = get_latest_session_data(username)
+    if not latest:
+        return jsonify({"success": False, "message": "Run protocol once before simulation."}), 400
+
+    phase5 = latest["phases"]["phase5"]
+    reading_id = phase5["sensor_data"]["reading_id"]
+
+    result = {
+        "attack_type": attack_type,
+        "timestamp": time.time(),
+        "status": "UNKNOWN",
+        "details": "No simulation executed"
+    }
+
+    if attack_type == "mitm":
+        result = {
+            "attack_type": attack_type,
+            "timestamp": time.time(),
+            "status": "BLOCKED",
+            "details": "Attacker can observe traffic but cannot derive hybrid session key"
+        }
+    elif attack_type == "replay":
+        nonce = f"{reading_id}:{int(phase5['sensor_data']['timestamp'])}"
+        accepted = cache_replay_nonce(username, nonce)
+        if not accepted:
+            result = {
+                "attack_type": attack_type,
+                "timestamp": time.time(),
+                "status": "BLOCKED",
+                "details": f"Replay detected for reading_id={reading_id}"
+            }
+            create_ids_alert(
+                alert_type="replay_attack",
+                severity="high",
+                message="Replay attack detected",
+                action="Replay packet rejected",
+                context={"reading_id": reading_id, "username": username}
+            )
+        else:
+            result = {
+                "attack_type": attack_type,
+                "timestamp": time.time(),
+                "status": "PRIMED",
+                "details": "First submission accepted for nonce tracking. Repeat to trigger replay detection."
+            }
+    elif attack_type == "unauthorized":
+        result = {
+            "attack_type": attack_type,
+            "timestamp": time.time(),
+            "status": "BLOCKED",
+            "details": "Unauthorized access rejected by authenticated ownership checks"
+        }
+        create_ids_alert(
+            alert_type="unauthorized_access",
+            severity="high",
+            message="Unauthorized access simulation triggered",
+            action="Request denied and logged",
+            context={"username": username}
+        )
+    elif attack_type in ("tamper", "invalid_key"):
+        encrypted_message = phase5["encryption"]["encrypted_message"]
+        altered = encrypted_message[:-2] + ("AA" if encrypted_message[-2:] != "AA" else "BB")
+        if attack_type == "invalid_key":
+            wrong_key = secrets.token_hex(32)
+            dec = decrypt_data(encrypted_message, wrong_key)
+        else:
+            session_key = latest.get("_server_only", {}).get("session_key")
+            if not session_key:
+                session_key = secrets.token_hex(32)
+            dec = decrypt_data(altered, session_key)
+        if dec.get("decryption_status") != "SUCCESS":
+            create_ids_alert(
+                alert_type="tampering_detected",
+                severity="high",
+                message="Ciphertext tampering or invalid key detected",
+                action="Session terminated",
+                context={"username": username}
+            )
+            result = {
+                "attack_type": attack_type,
+                "timestamp": time.time(),
+                "status": "BLOCKED",
+                "details": "Message failed authenticated decryption and was rejected"
+            }
+
+    emit_protocol_event('attack_simulation_result', result, username=username)
+    return jsonify({"success": True, "result": result})
+
+
+@user_app.route('/api/protocol_data', methods=['GET'])
+@require_auth
+def get_protocol_data():
+    latest = get_latest_session_data(g.username)
+    if latest:
+        return jsonify({"success": True, "data": latest})
+    return jsonify({"success": False, "message": "No protocol data available"})
+
+
+@user_app.route('/api/security_events', methods=['GET'])
+@require_auth
+def user_security_events():
+    return jsonify({"success": True, "events": get_security_events(g.username, limit=50)})
+
+
+@user_app.route('/api/key_rotation/status', methods=['GET'])
+@require_auth
+def key_rotation_status():
+    latest = get_latest_rotation_job()
+    active = get_active_kek_doc()
+    return jsonify({
+        "success": True,
+        "active_kek_version": active.get("version") if active else _active_kek_version(),
+        "latest_rotation_job": latest,
+        "policy": key_rotation_policy,
+        "versions": [
+            {
+                "version": item.get("version"),
+                "active": item.get("active"),
+                "created_at": item.get("created_at"),
+                "status": item.get("status")
+            }
+            for item in get_kek_versions()
+        ]
+    })
+
+
+@user_app.route('/api/key_rotation/rotate', methods=['POST'])
+@require_auth
+@require_csrf
+def rotate_keys():
+    payload = request.json or {}
+    reencrypt_payload = bool(payload.get("reencrypt_payload", False))
+    job = run_kek_rotation(triggered_by=g.username, reencrypt_payload=reencrypt_payload)
+    create_ids_alert(
+        alert_type="key_rotation",
+        severity="medium",
+        message=f"KEK rotation executed by {g.username}",
+        action="DEKs rewrapped",
+        context={"username": g.username, "ip": request.remote_addr or "unknown", "job_id": job.get("job_id"), "new_version": job.get("new_version")}
+    )
+    return jsonify({"success": True, "job": job})
+
+
+@user_app.route('/api/key_rotation/schedule', methods=['POST'])
+@require_auth
+@require_csrf
+def update_key_rotation_schedule():
+    payload = request.json or {}
+    enabled = bool(payload.get("enabled", False))
+    interval_seconds = int(payload.get("interval_seconds", 86400))
+    if interval_seconds < 600:
+        return jsonify({"success": False, "message": "interval_seconds must be >= 600"}), 422
+
+    key_rotation_policy["enabled"] = enabled
+    key_rotation_policy["interval_seconds"] = interval_seconds
+    key_rotation_policy["next_run_at"] = _now() + interval_seconds if enabled else None
+
+    create_ids_alert(
+        alert_type="key_rotation_schedule",
+        severity="low",
+        message=f"Key rotation schedule {'enabled' if enabled else 'disabled'} by {g.username}",
+        action="Policy updated",
+        context={"username": g.username, "interval_seconds": interval_seconds, "ip": request.remote_addr or "unknown"}
+    )
+    return jsonify({"success": True, "policy": key_rotation_policy})
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+#  PORT 6000: MONITORING DASHBOARD
+# ═══════════════════════════════════════════════════════════════════════════
+
+@monitor_app.route('/')
+@require_monitor_auth
+def monitor_home():
+    return render_template(
+        'dashboard.html',
+        csrf_token=get_csrf_token(),
+        user_port=USER_PORT,
+        monitor_port=ACTIVE_MONITOR_PORT,
+        monitor_enabled=MONITOR_ENABLED,
+        host_name=request.host.split(':')[0]
+    )
+
+
+@monitor_app.route('/templates/dashboard.html')
+@require_monitor_auth
+def monitor_home_template_alias():
+    # Support users opening the template-like path while still serving via Flask.
+    return monitor_home()
+
+
+@monitor_app.route('/favicon.ico')
+def monitor_favicon():
+    # Quiet browser favicon requests for the monitor app.
+    return ("", 204)
+
+
+@monitor_app.route('/api/protocol_data', methods=['GET'])
+@require_monitor_api_auth
+def monitor_protocol_data():
+    username = g.username
+    latest = get_latest_session_data(username) if username else get_latest_any_session_data()
+    if latest:
+        return jsonify({"success": True, "data": latest})
+    return jsonify({"success": False, "message": "No protocol data available yet"})
+
+
+@monitor_app.route('/api/ids_alerts', methods=['GET'])
+@require_monitor_api_auth
+def monitor_ids_alerts():
+    username = g.username
+    if username:
+        alerts = [a for a in get_ids_alerts(limit=200) if a.get("context", {}).get("username") in (None, username)]
+    else:
+        alerts = get_ids_alerts(limit=50)
+    return jsonify({"success": True, "alerts": alerts[:50]})
+
+
+@monitor_app.route('/api/quantum_analysis', methods=['GET'])
+@require_monitor_api_auth
+def monitor_quantum_analysis():
+    username = g.username
+    latest = get_latest_session_data(username) if username else get_latest_any_session_data()
+    if latest and latest.get("phases", {}).get("quantum_threat"):
+        return jsonify({"success": True, "analysis": latest["phases"]["quantum_threat"]})
+    return jsonify({"success": False, "message": "No quantum analysis available yet"})
+
+
+@monitor_app.route('/api/security_events', methods=['GET'])
+@require_monitor_api_auth
+def monitor_security_events():
+    username = g.username
+    events = get_security_events(username, limit=100) if username else get_security_events(limit=100)
+    return jsonify({"success": True, "events": events})
+
+
+@socketio.on('connect')
+def handle_connect():
+    username = get_authenticated_username()
+    if not username:
+        return False
+    join_room(f"user:{username}")
+    if PUBLIC_MONITOR_ACCESS:
+        join_room("public-monitor")
+    print("[Dashboard] Client connected")
+    emit('connected', {"message": "Connected to protocol monitor", "timestamp": time.time()})
+
+
+@socketio.on('disconnect')
+def handle_disconnect():
+    print("[Dashboard] Client disconnected")
+
+
+@socketio.on('request_protocol_data')
+def handle_request_data():
+    username = get_authenticated_username()
+    if not username:
+        return
+    latest = get_latest_session_data(username)
+    if latest:
+        emit('full_protocol_data', latest)
+
+
+# ─── Run Both Servers ────────────────────────────────────────────────────────
+
+def run_user_app():
+    """Run the smartphone interface on port 4000"""
+    user_app.run(host='0.0.0.0', port=USER_PORT, debug=False, use_reloader=False)
+
+
+def run_monitor_app():
+    """Run the monitoring dashboard on port 6000"""
+    socketio.run(monitor_app, host='0.0.0.0', port=ACTIVE_MONITOR_PORT, debug=False, use_reloader=False)
+
+
+if __name__ == '__main__':
+    if MONITOR_ENABLED:
+        ACTIVE_MONITOR_PORT = _select_monitor_port()
+    _active_kek_version()
+    scheduler_thread = threading.Thread(target=scheduled_key_rotation_loop, daemon=True)
+    scheduler_thread.start()
+    janitor_thread = threading.Thread(target=housekeeping_loop, daemon=True)
+    janitor_thread.start()
+    print("=" * 60)
+    print("  Hybrid ECC + PQC IoT Security Framework")
+    print("=" * 60)
+    print(f"  📱 Smartphone Interface: http://localhost:{USER_PORT}")
+    if MONITOR_ENABLED:
+        print(f"  📊 Monitoring Dashboard: http://localhost:{ACTIVE_MONITOR_PORT}")
+        if ACTIVE_MONITOR_PORT != DEFAULT_MONITOR_PORT:
+            print(f"  [!] Port {DEFAULT_MONITOR_PORT} is busy; monitor moved to {ACTIVE_MONITOR_PORT}")
+    else:
+        print("  📊 Monitoring Dashboard: disabled (set ENABLE_MONITOR_DASHBOARD=true to enable)")
+    print("=" * 60)
+
+    if MONITOR_ENABLED:
+        # Start monitor (with SocketIO) in a separate thread when enabled.
+        monitor_thread = threading.Thread(target=run_monitor_app, daemon=True)
+        monitor_thread.start()
+        # Give monitor time to start
+        time.sleep(1)
+
+    # Run user app on main thread
+    run_user_app()

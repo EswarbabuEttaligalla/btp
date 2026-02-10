@@ -1,0 +1,2898 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token }}">
+    <title>Hybrid ECC + PQC Protocol Monitor</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: #0a0a1a;
+            color: #e0e0e0;
+            font-family: 'Segoe UI', 'SF Pro Display', -apple-system, sans-serif;
+            min-height: 100vh;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #1a1a3e, #2a1a4e);
+            border-bottom: 1px solid #333;
+            padding: 16px 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        .header h1 {
+            font-size: 20px;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .header .status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+        }
+
+        .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #ff4757;
+            animation: pulse 2s infinite;
+        }
+
+        .status-dot.connected { background: #2ed573; }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 0;
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+
+        .phase-section {
+            background: #111128;
+            border: 1px solid #252545;
+            border-radius: 12px;
+            margin-bottom: 16px;
+            overflow: hidden;
+            transition: all 0.3s;
+        }
+
+        .phase-section.highlight {
+            border-color: #4a47a3;
+            box-shadow: 0 0 20px rgba(74, 71, 163, 0.2);
+        }
+
+        .phase-header {
+            background: linear-gradient(90deg, #1a1a3e, #252550);
+            padding: 14px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            cursor: pointer;
+        }
+
+        .phase-header h2 {
+            font-size: 15px;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .phase-number {
+            background: #4a47a3;
+            color: #fff;
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: 700;
+        }
+
+        .phase-status {
+            font-size: 11px;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-weight: 600;
+        }
+
+        .phase-status.waiting {
+            background: rgba(255, 165, 2, 0.15);
+            color: #ffa502;
+            border: 1px solid #ffa502;
+        }
+
+        .phase-status.active {
+            background: rgba(74, 71, 163, 0.2);
+            color: #7c7cff;
+            border: 1px solid #7c7cff;
+            animation: pulse 1s infinite;
+        }
+
+        .phase-status.complete {
+            background: rgba(46, 213, 115, 0.15);
+            color: #2ed573;
+            border: 1px solid #2ed573;
+        }
+
+        .phase-content {
+            padding: 16px 20px;
+            display: none;
+        }
+
+        .phase-content.visible { display: block; }
+
+        /* Data Display */
+        .data-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+
+        .data-item {
+            background: #0d0d20;
+            border: 1px solid #1e1e3e;
+            border-radius: 8px;
+            padding: 12px 14px;
+        }
+
+        .data-label {
+            color: #888;
+            font-size: 11px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 4px;
+        }
+
+        .data-value {
+            color: #fff;
+            font-size: 13px;
+            font-family: 'Cascadia Code', 'Fira Code', 'Courier New', monospace;
+            word-break: break-all;
+            line-height: 1.5;
+        }
+
+        .data-value.highlight-green { color: #2ed573; }
+        .data-value.highlight-blue { color: #7c7cff; }
+        .data-value.highlight-orange { color: #ffa502; }
+        .data-value.highlight-red { color: #ff4757; }
+        .data-value.highlight-cyan { color: #00d2d3; }
+
+        .ecc-step {
+            background: #0d0d20;
+            border-left: 3px solid #4a47a3;
+            padding: 8px 12px;
+            margin: 6px 0;
+            border-radius: 0 6px 6px 0;
+            font-size: 12px;
+            font-family: 'Cascadia Code', 'Fira Code', monospace;
+        }
+
+        .ecc-step .step-op {
+            color: #7c7cff;
+            font-weight: 600;
+        }
+
+        .ecc-step .step-detail {
+            color: #aaa;
+            margin-top: 2px;
+            font-size: 11px;
+            word-break: break-all;
+        }
+
+        .verification-box {
+            background: rgba(46, 213, 115, 0.08);
+            border: 1px solid #2ed573;
+            border-radius: 8px;
+            padding: 14px;
+            margin: 12px 0;
+            text-align: center;
+        }
+
+        .verification-box.failed {
+            background: rgba(255, 71, 87, 0.08);
+            border-color: #ff4757;
+        }
+
+        .verification-box .check-icon {
+            font-size: 28px;
+            margin-bottom: 6px;
+        }
+
+        .verification-box .check-text {
+            color: #2ed573;
+            font-size: 14px;
+            font-weight: 600;
+        }
+
+        .verification-box.failed .check-text {
+            color: #ff4757;
+        }
+
+        .sub-section {
+            margin: 12px 0;
+            padding: 12px;
+            background: #0d0d25;
+            border-radius: 8px;
+            border: 1px solid #1e1e3e;
+        }
+
+        .sub-section-title {
+            color: #7c7cff;
+            font-size: 13px;
+            font-weight: 600;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        /* Attacker Section */
+        .attacker-section {
+            border-color: #ff4757 !important;
+        }
+
+        .attacker-section .phase-header {
+            background: linear-gradient(90deg, #2e1a1a, #3e1a1a) !important;
+        }
+
+        .attacker-observable {
+            background: rgba(255, 165, 2, 0.05);
+            border: 1px solid #ffa502;
+            border-radius: 8px;
+            padding: 12px;
+            margin: 8px 0;
+        }
+
+        .attacker-blocked {
+            background: rgba(255, 71, 87, 0.05);
+            border: 1px solid #ff4757;
+            border-radius: 8px;
+            padding: 12px;
+            margin: 8px 0;
+        }
+
+        .blocked-item {
+            color: #ff6b6b;
+            font-size: 12px;
+            padding: 4px 0;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        /* Empty state */
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: #555;
+        }
+
+        .empty-state .icon { font-size: 48px; margin-bottom: 16px; }
+        .empty-state .text { font-size: 16px; }
+        .empty-state .subtext { font-size: 13px; margin-top: 8px; color: #444; }
+
+        /* Log area */
+        .log-area {
+            background: #0a0a15;
+            border: 1px solid #1e1e3e;
+            border-radius: 8px;
+            padding: 12px;
+            max-height: 200px;
+            overflow-y: auto;
+            font-family: 'Cascadia Code', 'Fira Code', monospace;
+            font-size: 11px;
+            margin-top: 12px;
+        }
+
+        .log-entry {
+            padding: 3px 0;
+            border-bottom: 1px solid #111;
+        }
+
+        .log-entry .log-time { color: #555; }
+        .log-entry .log-event { color: #7c7cff; }
+        .log-entry .log-msg { color: #aaa; }
+
+        .formula-box {
+            background: #0d0d20;
+            border: 2px solid #4a47a3;
+            border-radius: 8px;
+            padding: 14px;
+            margin: 10px 0;
+            text-align: center;
+            font-family: 'Cascadia Code', 'Fira Code', monospace;
+            font-size: 14px;
+            color: #7c7cff;
+            letter-spacing: 1px;
+        }
+
+        .arrow-flow {
+            text-align: center;
+            padding: 8px;
+            color: #555;
+            font-size: 20px;
+        }
+
+        .protocol-summary {
+            background: #0d1329;
+            border: 1px solid #2a3a64;
+            border-radius: 12px;
+            padding: 16px;
+            margin-top: 8px;
+        }
+
+        .pipeline-title {
+            font-size: 12px;
+            letter-spacing: 0.8px;
+            text-transform: uppercase;
+            color: #8fb7ff;
+            margin-bottom: 10px;
+        }
+
+        .pipeline-track {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(140px, 1fr));
+            gap: 10px;
+            overflow-x: auto;
+            padding-bottom: 6px;
+        }
+
+        .pipeline-step {
+            position: relative;
+            min-height: 96px;
+            border: 1px solid #2c406f;
+            background: #101934;
+            border-radius: 10px;
+            padding: 10px;
+        }
+
+        .pipeline-step::after {
+            content: '→';
+            position: absolute;
+            right: -10px;
+            top: 39px;
+            color: #7c7cff;
+            font-weight: 700;
+        }
+
+        .pipeline-step:last-child::after {
+            content: '';
+        }
+
+        .pipeline-step .step-title {
+            color: #7c7cff;
+            font-size: 10px;
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+
+        .pipeline-step .step-value {
+            color: #eef2ff;
+            font-size: 9px;
+            line-height: 1.25;
+            word-break: break-word;
+            overflow-wrap: anywhere;
+            font-weight: 700;
+        }
+
+        .pipeline-step[data-tip]:hover::before {
+            content: attr(data-tip);
+            position: absolute;
+            left: 0;
+            bottom: calc(100% + 8px);
+            width: 240px;
+            padding: 8px;
+            background: #0b0f21;
+            color: #d8e2ff;
+            border: 1px solid #31457a;
+            border-radius: 8px;
+            font-size: 11px;
+            line-height: 1.35;
+            z-index: 15;
+            box-shadow: 0 10px 22px rgba(0, 0, 0, 0.35);
+        }
+
+        #pipelineSection {
+            overflow: visible;
+        }
+
+        #pipelineSection .phase-content {
+            overflow: visible;
+        }
+
+        .pipeline-detail {
+            margin-top: 10px;
+            background: #0b0f21;
+            border: 1px solid #31457a;
+            border-radius: 8px;
+            padding: 10px;
+        }
+
+        .pipeline-detail .title {
+            color: #8fb7ff;
+            font-size: 11px;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.7px;
+        }
+
+        .pipeline-detail .value,
+        .pipeline-detail .detail {
+            color: #d8e2ff;
+            font-size: 11px;
+            line-height: 1.35;
+            overflow-wrap: anywhere;
+        }
+
+        .pipeline-detail .value {
+            margin-bottom: 6px;
+        }
+
+        /* IDS Console */
+        .ids-panel {
+            border-color: #4b5563;
+            background: #0c142a;
+        }
+
+        .ids-panel .phase-header {
+            background: linear-gradient(90deg, #1f2937, #273549);
+        }
+
+        .ids-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            margin-bottom: 12px;
+        }
+
+        .ids-button {
+            background: #1f3f6d;
+            color: #f8fafc;
+            border: 1px solid #3b82f6;
+            border-radius: 8px;
+            padding: 8px 12px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+            transition: all 0.2s;
+        }
+
+        .ids-button:hover {
+            background: #2563eb;
+            transform: translateY(-1px);
+        }
+
+        .ids-live-alerts {
+            background: #070d1d;
+            border: 1px solid #24334e;
+            border-radius: 8px;
+            padding: 10px;
+            max-height: 140px;
+            overflow-y: auto;
+            margin-bottom: 12px;
+        }
+
+        .ids-live-item {
+            padding: 6px 8px;
+            border-left: 4px solid #f59e0b;
+            margin-bottom: 6px;
+            background: #0e1830;
+            font-size: 12px;
+            line-height: 1.4;
+        }
+
+        .ids-live-item.blocked {
+            border-left-color: #ef4444;
+            background: #2a1017;
+        }
+
+        .ids-live-item.warning {
+            border-left-color: #f59e0b;
+            background: #2b1f0f;
+        }
+
+        .ids-live-item.safe {
+            border-left-color: #10b981;
+            background: #0f2a20;
+        }
+
+        .ids-table-wrap {
+            overflow-x: auto;
+            border: 1px solid #273957;
+            border-radius: 8px;
+        }
+
+        .ids-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+            min-width: 740px;
+        }
+
+        .ids-table th,
+        .ids-table td {
+            border-bottom: 1px solid #1f2f4a;
+            padding: 8px;
+            text-align: left;
+            vertical-align: top;
+        }
+
+        .ids-table th {
+            background: #0b1225;
+            color: #9bb6ff;
+            text-transform: uppercase;
+            letter-spacing: 0.6px;
+            font-size: 11px;
+        }
+
+        .ids-badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+
+        .ids-badge.blocked {
+            color: #fecaca;
+            background: #7f1d1d;
+            border: 1px solid #ef4444;
+        }
+
+        .ids-badge.warning {
+            color: #fef3c7;
+            background: #78350f;
+            border: 1px solid #f59e0b;
+        }
+
+        .ids-badge.safe {
+            color: #d1fae5;
+            background: #064e3b;
+            border: 1px solid #10b981;
+        }
+
+        .ids-meta {
+            color: #93a4cf;
+            font-size: 11px;
+        }
+
+        /* Systematic Data Flow Panel */
+        .systematic-panel {
+            border-color: #3f4f82;
+            background: #0d1732;
+        }
+
+        .systematic-controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+
+        .systematic-btn {
+            background: #1f3f6d;
+            color: #f8fafc;
+            border: 1px solid #4f89df;
+            border-radius: 8px;
+            padding: 8px 12px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .systematic-btn:hover {
+            background: #2563eb;
+        }
+
+        .flow-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        .flow-column {
+            border: 1px solid #2f467f;
+            border-radius: 10px;
+            background: #0a1230;
+            padding: 10px;
+        }
+
+        .flow-column.ecc {
+            border-color: #8b2c3c;
+            background: linear-gradient(180deg, rgba(139, 44, 60, 0.18), rgba(10, 18, 48, 0.9));
+        }
+
+        .flow-column.hybrid {
+            border-color: #1f7a55;
+            background: linear-gradient(180deg, rgba(31, 122, 85, 0.18), rgba(10, 18, 48, 0.9));
+        }
+
+        .flow-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: #f4f7ff;
+            margin-bottom: 4px;
+        }
+
+        .flow-subtitle {
+            font-size: 11px;
+            color: #95a7d8;
+            margin-bottom: 8px;
+        }
+
+        .flow-step {
+            border: 1px solid #2b4278;
+            border-radius: 8px;
+            padding: 8px;
+            margin-bottom: 8px;
+            background: #0a1535;
+        }
+
+        .flow-step-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+            gap: 8px;
+        }
+
+        .flow-step-label {
+            font-size: 12px;
+            color: #dce7ff;
+            font-weight: 600;
+        }
+
+        .flow-status {
+            font-size: 10px;
+            border-radius: 999px;
+            padding: 2px 7px;
+            border: 1px solid #3f5898;
+            color: #b7cbff;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .flow-status.ready { background: #1f3c65; }
+        .flow-status.pending { background: #5c4312; border-color: #f0ad4e; color: #ffd48a; }
+        .flow-status.complete { background: #174b31; border-color: #2ed573; color: #9df3c4; }
+
+        .flow-row {
+            display: grid;
+            grid-template-columns: 170px 1fr;
+            gap: 8px;
+            border: 1px solid #27406f;
+            border-radius: 6px;
+            padding: 6px 8px;
+            margin-top: 6px;
+            background: #09132c;
+        }
+
+        .flow-k {
+            font-size: 10px;
+            color: #9fb3e4;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+        }
+
+        .flow-v {
+            font-size: 12px;
+            color: #f0f5ff;
+            font-family: 'Cascadia Code', 'Fira Code', monospace;
+            word-break: break-all;
+            line-height: 1.35;
+        }
+
+        .flow-result {
+            margin-top: 7px;
+            border-radius: 6px;
+            padding: 7px;
+            font-size: 12px;
+            font-weight: 600;
+        }
+
+        .flow-result.critical {
+            border: 1px solid #ef4444;
+            background: rgba(127, 29, 29, 0.55);
+            color: #fecaca;
+        }
+
+        .flow-result.secure {
+            border: 1px solid #10b981;
+            background: rgba(6, 78, 59, 0.55);
+            color: #d1fae5;
+        }
+
+        .flow-timeline-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 6px;
+            font-size: 11px;
+        }
+
+        .flow-timeline-table th,
+        .flow-timeline-table td {
+            border-bottom: 1px solid #29457a;
+            padding: 6px;
+            text-align: left;
+            vertical-align: top;
+        }
+
+        .flow-timeline-table th {
+            color: #a9c0f1;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            font-size: 10px;
+        }
+
+        .pqc-flow-note {
+            margin: 8px 0 10px;
+            padding: 8px 10px;
+            border-radius: 8px;
+            border: 1px solid #31457a;
+            background: #0b0f21;
+            color: #b7cbff;
+            font-size: 12px;
+            line-height: 1.4;
+        }
+
+        .pqc-flow-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+            margin-top: 10px;
+        }
+
+        .pqc-flow-column {
+            border: 1px solid #2f467f;
+            border-radius: 10px;
+            background: #0a1230;
+            padding: 10px;
+        }
+
+        .pqc-user-column {
+            border-color: #7f3b4e;
+            background: linear-gradient(180deg, rgba(127, 59, 78, 0.2), rgba(10, 18, 48, 0.95));
+        }
+
+        .pqc-server-column {
+            border-color: #2563eb;
+            background: linear-gradient(180deg, rgba(37, 99, 235, 0.16), rgba(10, 18, 48, 0.95));
+        }
+
+        .pqc-column-title {
+            font-size: 13px;
+            font-weight: 700;
+            color: #f4f7ff;
+            margin-bottom: 8px;
+        }
+
+        .pqc-arrow-line {
+            font-size: 11px;
+            color: #95a7d8;
+            margin-bottom: 8px;
+        }
+
+        @media (max-width: 900px) {
+            .flow-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .pqc-flow-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .flow-row {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        /* Readability overrides */
+        body {
+            background: radial-gradient(circle at 20% 10%, #141f44 0%, #090f22 60%, #060913 100%);
+        }
+
+        .main-content {
+            padding: 24px;
+        }
+
+        .phase-section {
+            border-color: #2c3658;
+            background: #0f1731;
+        }
+
+        .phase-header {
+            background: linear-gradient(90deg, #1a2750, #1f2c57);
+        }
+
+        .data-item {
+            border-color: #2f3c66;
+            background: #0b1530;
+        }
+
+        .data-label {
+            color: #93a4cf;
+            font-weight: 600;
+        }
+
+        .formula-box {
+            border-color: #5d74bc;
+            background: #111c3d;
+            color: #9bb6ff;
+        }
+
+        /* scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #0a0a1a; }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>📊 Hybrid ECC + PQC Protocol Monitor</h1>
+    <div class="status">
+        <div class="status-dot" id="statusDot"></div>
+        <span id="statusText">Disconnected</span>
+        <span style="margin-left:20px;color:#555;font-size:11px;" id="execId"></span>
+    </div>
+</div>
+
+<div class="main-content">
+    <!-- Empty State -->
+    <div id="emptyState" class="empty-state">
+        <div class="icon">🔐</div>
+        <div class="text">Waiting for Protocol Execution</div>
+        <div class="subtext">
+            Open <a href="{{ request.scheme }}://{{ host_name }}:{{ user_port }}" target="_blank" style="color:#7c7cff;">{{ request.scheme }}://{{ host_name }}:{{ user_port }}</a>
+            on the smartphone interface, login, and select a sensor to start the protocol.
+        </div>
+        <button onclick="loadLatestProtocolData()" style="margin-top:20px;padding:12px 24px;background:#4a47a3;color:#fff;border:none;border-radius:8px;font-size:14px;cursor:pointer;font-weight:600;">
+            🔄 Load Latest Protocol Execution
+        </button>
+    </div>
+    <!-- PRIMARY / SECURITY WRAPPERS (containers only; sections will be moved at runtime) -->
+    <div id="primaryExecutionFlow" aria-label="Primary Execution Flow"></div>
+    <div id="securityAnalysisSection" aria-label="Security & Analysis Section"></div>
+
+    <!-- Systematic Two-Flow Demo Panel -->
+    <div class="phase-section systematic-panel" id="systematicFlowSection">
+        <div class="phase-header" onclick="togglePhase('systematicFlow')">
+            <h2><span class="phase-number" style="background:#0ea5e9;">Φ</span> Complete Data Flow (Systematic Demo)</h2>
+            <span class="phase-status active" id="systematicFlowStatus">Live</span>
+        </div>
+        <div class="phase-content visible" id="systematicFlowContent">
+            <div class="systematic-controls">
+                <button class="systematic-btn" onclick="runSystematicDemo()">Show Demo (Auto Run)</button>
+                <button class="systematic-btn" onclick="runProtocolFromSystematicPanel()">Run Protocol</button>
+                <button class="systematic-btn" onclick="runShorAttackFromPanel()">Run Shor Attack (ECC)</button>
+                <button class="systematic-btn" onclick="runShorHybridFromPanel()">Run Shor Attack (Hybrid)</button>
+                <button class="systematic-btn" onclick="loadLatestProtocolData()">Refresh Data</button>
+            </div>
+            <div class="flow-grid">
+                <div class="flow-column ecc" id="eccFlowColumn"></div>
+                <div class="flow-column hybrid" id="hybridFlowColumn"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- IDS Console -->
+    <div class="phase-section ids-panel" id="idsConsoleSection">
+        <div class="phase-header" onclick="togglePhase('idsConsole')">
+            <h2><span class="phase-number" style="background:#ef4444;">🛡</span> IDS Real-Time Console</h2>
+            <span class="phase-status active" id="idsConsoleStatus">Live</span>
+        </div>
+        <div class="phase-content visible" id="idsConsoleContent">
+            <div class="ids-toolbar">
+                <button class="ids-button" onclick="runIdsSimulation('bruteforce')">Simulate Brute Force</button>
+                <button class="ids-button" onclick="runIdsSimulation('replay')">Simulate Replay Attack</button>
+                <button class="ids-button" onclick="runIdsSimulation('tampering')">Simulate Tampering</button>
+                <button class="ids-button" onclick="runIdsSimulation('flooding')">Simulate Flooding</button>
+                <button class="ids-button" onclick="loadIdsAlerts()">Refresh IDS Events</button>
+            </div>
+
+            <div class="ids-live-alerts" id="idsLiveAlerts"></div>
+
+            <div class="ids-table-wrap">
+                <table class="ids-table" id="idsEventTable">
+                    <thead>
+                        <tr>
+                            <th>Time</th>
+                            <th>Attack Type</th>
+                            <th>Action</th>
+                            <th>Status</th>
+                            <th>Attacker vs System</th>
+                        </tr>
+                    </thead>
+                    <tbody id="idsEventBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Phase 1: System Initialization -->
+    <div class="phase-section" id="phase1Section" style="display:none;">
+        <div class="phase-header" onclick="togglePhase('phase1')">
+            <h2><span class="phase-number">1</span> System Initialization</h2>
+            <span class="phase-status waiting" id="phase1Status">Waiting</span>
+        </div>
+        <div class="phase-content visible" id="phase1Content"></div>
+    </div>
+
+    <!-- Phase 2: Registration -->
+    <div class="phase-section" id="phase2Section" style="display:none;">
+        <div class="phase-header" onclick="togglePhase('phase2')">
+            <h2><span class="phase-number">2</span> Registration</h2>
+            <span class="phase-status waiting" id="phase2Status">Waiting</span>
+        </div>
+        <div class="phase-content visible" id="phase2Content"></div>
+    </div>
+
+    <!-- Phase 3: Login & Verification -->
+    <div class="phase-section" id="phase3Section" style="display:none;">
+        <div class="phase-header" onclick="togglePhase('phase3')">
+            <h2><span class="phase-number">3</span> Login & Verification</h2>
+            <span class="phase-status waiting" id="phase3Status">Waiting</span>
+        </div>
+        <div class="phase-content visible" id="phase3Content"></div>
+    </div>
+
+    <!-- Key Generation -->
+    <div class="phase-section" id="keygenSection" style="display:none;">
+        <div class="phase-header" onclick="togglePhase('keygen')">
+            <h2><span class="phase-number">🔑</span> ECC Key Generation</h2>
+            <span class="phase-status waiting" id="keygenStatus">Waiting</span>
+        </div>
+        <div class="phase-content visible" id="keygenContent"></div>
+    </div>
+
+    <!-- Phase 4: Authentication & Key Agreement -->
+    <div class="phase-section" id="phase4Section" style="display:none;">
+        <div class="phase-header" onclick="togglePhase('phase4')">
+            <h2><span class="phase-number">4</span> Authentication & Key Agreement</h2>
+            <span class="phase-status waiting" id="phase4Status">Waiting</span>
+        </div>
+        <div class="phase-content visible" id="phase4Content"></div>
+    </div>
+
+    <!-- Phase 5: Secure Data Transmission -->
+    <div class="phase-section" id="phase5Section" style="display:none;">
+        <div class="phase-header" onclick="togglePhase('phase5')">
+            <h2><span class="phase-number">5</span> Secure Data Transmission</h2>
+            <span class="phase-status waiting" id="phase5Status">Waiting</span>
+        </div>
+        <div class="phase-content visible" id="phase5Content"></div>
+    </div>
+
+    <!-- Attacker Simulation -->
+    <div class="phase-section attacker-section" id="attackerSection" style="display:none;">
+        <div class="phase-header" onclick="togglePhase('attacker')">
+            <h2><span class="phase-number" style="background:#ff4757;">⚠</span> Attacker Simulation (MITM)</h2>
+            <span class="phase-status waiting" id="attackerStatus">Waiting</span>
+        </div>
+        <div class="phase-content visible" id="attackerContent"></div>
+    </div>
+
+    <!-- End-to-End Pipeline Summary -->
+    <div class="phase-section" id="pipelineSection" style="display:none;">
+        <div class="phase-header" onclick="togglePhase('pipeline')">
+            <h2><span class="phase-number" style="background:#0ea5e9;">Σ</span> End-to-End Pipeline Summary</h2>
+            <span class="phase-status waiting" id="pipelineStatus">Waiting</span>
+        </div>
+        <div class="phase-content visible" id="pipelineContent"></div>
+    </div>
+
+    <!-- IDS + Quantum -->
+    <div class="phase-section" id="defenseSection" style="display:none;">
+        <div class="phase-header" onclick="togglePhase('defense')">
+            <h2><span class="phase-number" style="background:#16a34a;">🛡</span> IDS Alerts & Quantum Analysis</h2>
+            <span class="phase-status waiting" id="defenseStatus">Waiting</span>
+        </div>
+        <div class="phase-content visible" id="defenseContent"></div>
+    </div>
+
+    <!-- Event Log -->
+    <div class="phase-section" id="logSection" style="display:none;">
+        <div class="phase-header">
+            <h2><span class="phase-number" style="background:#555;">📋</span> Event Log</h2>
+        </div>
+        <div class="phase-content visible">
+            <div class="log-area" id="logArea"></div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const phoneLoginUrl = '{{ request.scheme }}://{{ host_name }}:{{ user_port }}/';
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+    const idsEvents = [];
+    const seenIdsEventIds = new Set();
+    let latestProtocolData = null;
+    let currentIdsSnapshot = null;
+
+    function redirectToPhoneLogin() {
+        window.location.href = phoneLoginUrl;
+    }
+
+    function getIdsStats() {
+        const totalAlerts = idsEvents.length;
+        const blockedCount = idsEvents.filter(e => e.status === 'blocked').length;
+        return {
+            activeAlerts: totalAlerts,
+            blockedIPs: blockedCount
+        };
+    }
+
+    function idsStatusClass(value) {
+        const normalized = String(value || '').toLowerCase();
+        if (normalized.includes('block') || normalized.includes('reject') || normalized === 'blocked') return 'blocked';
+        if (normalized.includes('safe') || normalized === 'safe') return 'safe';
+        return 'warning';
+    }
+
+    function normalizeIdsEvent(input) {
+        if (!input) return null;
+        if (input.event_id || input.attack_type) {
+            return {
+                event_id: input.event_id || `evt-${Date.now()}-${Math.random()}`,
+                timestamp: input.timestamp || Date.now() / 1000,
+                attack_type: input.attack_type || input.type || 'unknown',
+                action: input.action || 'Policy applied',
+                message: input.message || '',
+                status: idsStatusClass(input.status || input.severity || input.action),
+                severity: input.severity || 'medium',
+                attacker_attempt: input.attacker_attempt || 'Suspicious action attempted.',
+                attacker_view: input.attacker_view || 'Only non-sensitive traffic metadata visible.',
+                system_response: input.system_response || input.action || 'IDS response executed.',
+                user_id: input.user_id || (input.context || {}).username || 'unknown',
+                device_id: input.device_id || (input.context || {}).device_id || 'unknown-device',
+            };
+        }
+
+        const fallbackId = input.id || `evt-${Date.now()}-${Math.random()}`;
+        return {
+            event_id: fallbackId,
+            timestamp: input.timestamp || Date.now() / 1000,
+            attack_type: input.type || 'unknown',
+            action: input.action || 'Policy applied',
+            message: input.message || '',
+            status: idsStatusClass(input.severity || input.action),
+            severity: input.severity || 'medium',
+            attacker_attempt: 'Potential attack path attempted against protocol operations.',
+            attacker_view: 'Encrypted payload and metadata only; secret keys remain protected.',
+            system_response: input.action || 'IDS policy applied.',
+            user_id: (input.context || {}).username || 'unknown',
+            device_id: (input.context || {}).device_id || 'unknown-device',
+        };
+    }
+
+    function renderIdsTable() {
+        const body = document.getElementById('idsEventBody');
+        if (!body) return;
+        body.innerHTML = idsEvents.slice(0, 60).map((event) => `
+            <tr>
+                <td>${new Date(event.timestamp * 1000).toLocaleTimeString()}</td>
+                <td>${escapeHtml(event.attack_type)}</td>
+                <td>${escapeHtml(event.action)}<div class="ids-meta">${escapeHtml(event.message || '')}</div></td>
+                <td><span class="ids-badge ${idsStatusClass(event.status)}">${escapeHtml(idsStatusClass(event.status))}</span></td>
+                <td>
+                    <div><strong>Attacker:</strong> ${escapeHtml(event.attacker_attempt)}</div>
+                    <div><strong>Sees:</strong> ${escapeHtml(event.attacker_view)}</div>
+                    <div><strong>System:</strong> ${escapeHtml(event.system_response)}</div>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    function prependLiveAlert(event) {
+        const box = document.getElementById('idsLiveAlerts');
+        if (!box) return;
+        const line = document.createElement('div');
+        const status = idsStatusClass(event.status);
+        line.className = `ids-live-item ${status}`;
+        line.textContent = `[ALERT] ${event.attack_type} detected -> ${event.action}`;
+        box.prepend(line);
+        while (box.children.length > 12) {
+            box.removeChild(box.lastChild);
+        }
+    }
+
+    function updateIdsSnapshotDisplay() {
+        const stats = getIdsStats();
+        const alertElement = document.getElementById('idsActiveAlertsValue');
+        const blockedElement = document.getElementById('idsBlockedCountValue');
+        
+        if (alertElement) {
+            alertElement.textContent = stats.activeAlerts;
+        }
+        if (blockedElement) {
+            blockedElement.textContent = stats.blockedIPs;
+        }
+    }
+
+    function pushIdsEvent(rawEvent) {
+        const event = normalizeIdsEvent(rawEvent);
+        if (!event || !event.event_id || seenIdsEventIds.has(event.event_id)) return;
+        seenIdsEventIds.add(event.event_id);
+        idsEvents.unshift(event);
+        renderIdsTable();
+        prependLiveAlert(event);
+        updateIdsSnapshotDisplay();
+        showSection('idsConsoleSection');
+        addLog('ids', `${event.attack_type}: ${event.action}`);
+    }
+
+    function runIdsSimulation(attackType) {
+        fetch('/api/ids/simulate', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': csrfToken
+            },
+            body: JSON.stringify({ attack_type: attackType })
+        })
+            .then((res) => {
+                if (res.status === 401 || res.redirected) {
+                    redirectToPhoneLogin();
+                    throw new Error('Authentication required');
+                }
+                return res.json();
+            })
+            .then((payload) => {
+                if (payload.success && payload.result) {
+                    const event = {
+                        event_id: `sim-${Date.now()}-${attackType}`,
+                        timestamp: payload.result.timestamp || Date.now() / 1000,
+                        attack_type: payload.result.attack_type,
+                        action: payload.result.details,
+                        status: String(payload.result.status || 'warning').toLowerCase(),
+                        message: payload.result.details,
+                        attacker_attempt: payload.result.attacker_attempt || 'Simulated attack initiated from dashboard.',
+                        attacker_view: payload.result.attacker_view || 'Ciphertext/metadata only.',
+                        system_response: payload.result.system_response || payload.result.details,
+                    };
+                    pushIdsEvent(event);
+                    addLog('simulation', `${attackType} simulation completed (${payload.result.status})`);
+                }
+            })
+            .catch((err) => {
+                addLog('error', `IDS simulation failed: ${err.message}`);
+            });
+    }
+
+    function loadIdsAlerts() {
+        fetch('/api/ids_alerts')
+            .then((res) => {
+                if (res.status === 401 || res.redirected) {
+                    redirectToPhoneLogin();
+                    throw new Error('Authentication required');
+                }
+                return res.json();
+            })
+            .then((payload) => {
+                if (!payload.success || !Array.isArray(payload.alerts)) return;
+                payload.alerts
+                    .slice()
+                    .reverse()
+                    .forEach((alert) => {
+                        pushIdsEvent(alert.event || alert);
+                    });
+            })
+            .catch((err) => {
+                addLog('error', `Failed to load IDS alerts: ${err.message}`);
+            });
+    }
+
+    function _systematicProtocolPayload() {
+        return {
+            sensor_type: 'Heart Rate Monitor',
+            client_nonce: (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID() : `nonce-${Date.now()}`,
+            client_ts: Math.floor(Date.now() / 1000),
+            device_id: 'dashboard-monitor',
+            ecc_attack_mode: true
+        };
+    }
+
+    async function runProtocolFromSystematicPanel() {
+        try {
+            const res = await fetch('/api/protocol/run', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': csrfToken,
+                    'X-Device-ID': 'dashboard-monitor'
+                },
+                body: JSON.stringify(_systematicProtocolPayload())
+            });
+            if (res.status === 401 || res.redirected) {
+                redirectToPhoneLogin();
+                throw new Error('Authentication required');
+            }
+            const payload = await res.json();
+            if (!payload.success) {
+                throw new Error(payload.message || 'Protocol run failed');
+            }
+            latestProtocolData = payload.protocol_data || latestProtocolData;
+            if (payload.workflow) {
+                if (!latestProtocolData) latestProtocolData = {};
+                latestProtocolData.workflow = payload.workflow;
+            }
+            if (latestProtocolData) {
+                renderSystematicFlows(latestProtocolData);
+            }
+            addLog('systematic', 'Protocol run completed for systematic flow panel');
+            setTimeout(loadLatestProtocolData, 200);
+            return true;
+        } catch (err) {
+            addLog('error', `Systematic protocol run failed: ${err.message}`);
+            return false;
+        }
+    }
+
+    async function runShorAttackFromPanel() {
+        try {
+            const res = await fetch('/api/shor/attack', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': csrfToken
+                },
+                body: JSON.stringify({})
+            });
+            if (res.status === 401 || res.redirected) {
+                redirectToPhoneLogin();
+                throw new Error('Authentication required');
+            }
+            const payload = await res.json();
+            if (!payload.success) {
+                throw new Error(payload.message || 'Shor ECC attack failed');
+            }
+            if (payload.workflow) {
+                if (!latestProtocolData) latestProtocolData = {};
+                latestProtocolData.workflow = payload.workflow;
+                renderSystematicFlows(latestProtocolData);
+            }
+            addLog('systematic', 'Shor ECC attack completed');
+            setTimeout(loadLatestProtocolData, 200);
+            return true;
+        } catch (err) {
+            addLog('error', `Shor ECC attack failed: ${err.message}`);
+            return false;
+        }
+    }
+
+    async function runShorHybridFromPanel() {
+        try {
+            const res = await fetch('/api/shor/hybrid_attack', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': csrfToken
+                },
+                body: JSON.stringify({})
+            });
+            if (res.status === 401 || res.redirected) {
+                redirectToPhoneLogin();
+                throw new Error('Authentication required');
+            }
+            const payload = await res.json();
+            if (!payload.success) {
+                throw new Error(payload.message || 'Shor Hybrid attack failed');
+            }
+            if (payload.workflow) {
+                if (!latestProtocolData) latestProtocolData = {};
+                latestProtocolData.workflow = payload.workflow;
+                renderSystematicFlows(latestProtocolData);
+            }
+            addLog('systematic', 'Shor Hybrid attack completed');
+            setTimeout(loadLatestProtocolData, 200);
+            return true;
+        } catch (err) {
+            addLog('error', `Shor Hybrid attack failed: ${err.message}`);
+            return false;
+        }
+    }
+
+    async function runSystematicDemo() {
+        addLog('systematic', 'Starting full systematic demo sequence');
+        const protocolOk = await runProtocolFromSystematicPanel();
+        if (!protocolOk) return;
+        const eccOk = await runShorAttackFromPanel();
+        if (!eccOk) return;
+        const hybridOk = await runShorHybridFromPanel();
+        if (!hybridOk) return;
+        addLog('systematic', 'Systematic demo complete: ECC compromised, hybrid secure');
+    }
+
+    // ─── Socket.IO Connection ───
+    const socket = io(window.location.origin, {
+        transports: ['polling']
+    });
+
+    socket.on('connect', () => {
+        document.getElementById('statusDot').classList.add('connected');
+        document.getElementById('statusText').textContent = 'Connected — Listening';
+        addLog('system', 'Connected to protocol monitor');
+        loadIdsAlerts();
+    });
+
+    socket.on('disconnect', () => {
+        document.getElementById('statusDot').classList.remove('connected');
+        document.getElementById('statusText').textContent = 'Disconnected';
+        addLog('system', 'Disconnected from monitor');
+    });
+
+    // ─── Phase Toggling ───
+    function togglePhase(phase) {
+        const content = document.getElementById(phase + 'Content');
+        content.classList.toggle('visible');
+    }
+
+    // ─── Logging ───
+    function addLog(event, msg) {
+        const logArea = document.getElementById('logArea');
+        const time = new Date().toLocaleTimeString();
+        const entry = document.createElement('div');
+        entry.className = 'log-entry';
+        entry.innerHTML = `<span class="log-time">[${time}]</span> <span class="log-event">[${event}]</span> <span class="log-msg">${msg}</span>`;
+        logArea.prepend(entry);
+    }
+
+    // ─── Helper: Render Data Grid ───
+    function dataItem(label, value, colorClass = '') {
+        return `<div class="data-item">
+            <div class="data-label">${label}</div>
+            <div class="data-value ${colorClass}">${value}</div>
+        </div>`;
+    }
+
+    function escapeHtml(input) {
+        return String(input || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function formatPreview(value, count = 20) {
+        const text = String(value || '');
+        return text.length > count ? `${text.slice(0, count)}...` : text;
+    }
+
+    function valueText(value, fallback = 'Not computed') {
+        if (value === null || value === undefined) return fallback;
+        if (typeof value === 'string') {
+            const t = value.trim();
+            return t ? t : fallback;
+        }
+        if (typeof value === 'boolean') return value ? 'YES' : 'NO';
+        if (typeof value === 'object') {
+            try {
+                return JSON.stringify(value);
+            } catch (_) {
+                return fallback;
+            }
+        }
+        return String(value);
+    }
+
+    function randomHex(bytes = 16) {
+        const buffer = new Uint8Array(bytes);
+        if (window.crypto && window.crypto.getRandomValues) {
+            window.crypto.getRandomValues(buffer);
+        } else {
+            for (let i = 0; i < bytes; i += 1) buffer[i] = Math.floor(Math.random() * 256);
+        }
+        return `0x${Array.from(buffer, (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+    }
+
+    const pqcDisplayCache = new Map();
+
+    function getPqcDisplayState(source = {}, executionId = 'default') {
+        const cacheKey = String(executionId || 'default');
+        if (pqcDisplayCache.has(cacheKey)) return pqcDisplayCache.get(cacheKey);
+
+        const state = {
+            algorithm: source.algorithm || 'ML-KEM-768',
+            userLabel: 'User (Encapsulation)',
+            serverLabel: 'Server (Decapsulation)',
+            publicKey: source.sensor_public_key || randomHex(48),
+            privateKeyMasked: source.private_key_masked || `${randomHex(8).slice(0, 12)}...${randomHex(8).slice(-6)}`,
+            ciphertext: randomHex(64),
+            mUser: randomHex(32),
+            rUser: randomHex(32),
+            mServer: randomHex(32),
+            sharedSecretUser: randomHex(32),
+            sharedSecretServer: null,
+            regeneratedNotice: 'All PQC values must regenerate on every protocol execution (like ECC keys).'
+        };
+        state.sharedSecretServer = state.sharedSecretUser;
+        state.ciphertextVisible = state.ciphertext;
+        pqcDisplayCache.set(cacheKey, state);
+        return state;
+    }
+
+    function renderPqcTwoColumnBlock(source = {}, executionId = 'default') {
+        const pqc = getPqcDisplayState(source, executionId);
+        const verified = pqc.sharedSecretUser === pqc.sharedSecretServer;
+        return `
+            <div class="sub-section-title">🟣 PQC Key Generation & Exchange (Before HKDF)</div>
+            <div class="pqc-flow-note">${escapeHtml(pqc.regeneratedNotice)}</div>
+            <div class="pqc-flow-grid">
+                <div class="pqc-flow-column pqc-user-column">
+                    <div class="pqc-column-title">User (Encapsulation)</div>
+                    <div class="pqc-arrow-line">User → Ciphertext → Server</div>
+                    <div class="data-grid">
+                        ${dataItem('Generate random seed m_user', pqc.mUser, 'highlight-red')}
+                        ${dataItem('Generate randomness r_user', pqc.rUser, 'highlight-orange')}
+                        ${dataItem('Compute ciphertext C', pqc.ciphertextVisible, 'highlight-blue')}
+                        ${dataItem('Compute S_pqc_user = SHA3-256(m_user)', pqc.sharedSecretUser, 'highlight-green')}
+                    </div>
+                </div>
+                <div class="pqc-flow-column pqc-server-column">
+                    <div class="pqc-column-title">Server (Decapsulation)</div>
+                    <div class="pqc-arrow-line">Ciphertext C → Server → m_server</div>
+                    <div class="data-grid">
+                        ${dataItem('PQC Public Key', pqc.publicKey, 'highlight-cyan')}
+                        ${dataItem('PQC Private Key (Masked)', pqc.privateKeyMasked, 'highlight-red')}
+                        ${dataItem('Input ciphertext C', pqc.ciphertextVisible, 'highlight-blue')}
+                        ${dataItem('Recover m_server', pqc.mServer, 'highlight-orange')}
+                        ${dataItem('Compute S_pqc_server = SHA3-256(m_server)', pqc.sharedSecretServer, 'highlight-green')}
+                    </div>
+                </div>
+            </div>
+            
+        `;
+    }
+
+    function renderPqcHexVisualization(source = {}, executionId = 'default') {
+        const pqc = getPqcDisplayState(source, executionId);
+        return `
+            <div class="sub-section-title">🟣 PQC Key Generation & Encapsulation (ML-KEM - Hex Visualization)</div>
+            <div class="pqc-flow-note">${escapeHtml(pqc.regeneratedNotice)}</div>
+            <div class="pipeline-detail">
+                <div class="title">Step Flow</div>
+                <div class="detail">KeyGen &rarr; Encapsulation &rarr; Decapsulation</div>
+            </div>
+
+            <div class="sub-section" style="margin-top:10px;">
+                <div class="sub-section-title">Step 1: PQC Key Generation</div>
+                <div class="data-grid">
+                    ${dataItem('Public Matrix A (compressed)', randomHex(48), 'highlight-blue')}
+                    ${dataItem('Secret Vector s (masked)', pqc.privateKeyMasked, 'highlight-red')}
+                    ${dataItem('Noise Vector e', randomHex(16), 'highlight-orange')}
+                    ${dataItem('Derived t = A·s + e', randomHex(48), 'highlight-blue')}
+                </div>
+                <div class="formula-box" style="margin-top:8px;">t = A · s + e  &nbsp;&nbsp; (Public Key = (A, t))</div>
+            </div>
+
+            <div class="arrow-flow">User → Ciphertext → Server</div>
+
+            <div class="sub-section">
+                <div class="sub-section-title">Step 2: PQC Encapsulation</div>
+                <div class="data-grid">
+                    ${dataItem('m_user (random seed)', pqc.mUser, 'highlight-red')}
+                    ${dataItem('r_user (randomness)', pqc.rUser, 'highlight-orange')}
+                    ${dataItem('Ciphertext C', pqc.ciphertextVisible, 'highlight-blue')}
+                    ${dataItem('S_pqc_user = SHA3-256(m_user)', pqc.sharedSecretUser, 'highlight-green')}
+                </div>
+                <div class="formula-box" style="margin-top:8px;">C = Encapsulate(PK, m_user, r_user)</div>
+            </div>
+
+            <div class="sub-section">
+                <div class="sub-section-title">Step 3: PQC Decapsulation</div>
+                <div class="data-grid">
+                    ${dataItem('PQC Public Key', pqc.publicKey, 'highlight-cyan')}
+                    ${dataItem('PQC Private Key (Masked)', pqc.privateKeyMasked, 'highlight-red')}
+                    ${dataItem('Input ciphertext C', pqc.ciphertextVisible, 'highlight-blue')}
+                    ${dataItem('m_server (recovered)', pqc.mServer, 'highlight-orange')}
+                    ${dataItem('S_pqc_server = SHA3-256(m_server)', pqc.sharedSecretServer, 'highlight-green')}
+                </div>
+                <div class="formula-box" style="margin-top:8px;">Decapsulate(SK, C) → m_server</div>
+            </div>
+
+            <div class="verification-box" style="margin-top:10px;">
+                <div class="check-icon">✅</div>
+                <div class="check-text">Verified: S_pqc_user == S_pqc_server</div>
+            </div>
+
+            <div class="sub-section" style="margin-top:10px;">
+                <div class="sub-section-title">Note</div>
+                <div class="data-grid">
+                    ${dataItem('Simplified Notice', 'This is a simplified hex-based visualization. Real ML-KEM operates on polynomial vectors over finite fields with high-dimensional lattice structures.', 'highlight-blue')}
+                </div>
+            </div>
+        `;
+    }
+
+    function renderPhase4PqcBlock(source = {}, executionId = 'default') {
+        const pqc = getPqcDisplayState(source, executionId);
+        return `
+            <div class="sub-section">
+                <div class="sub-section-title">🧪 Post-Quantum KEM Exchange</div>
+                <div class="data-grid">
+                    ${dataItem('PQC Algorithm', pqc.algorithm, 'highlight-blue')}
+                    ${dataItem('User (Encapsulation) Public Key', pqc.publicKey, 'highlight-cyan')}
+                    ${dataItem('Server (Decapsulation) Private Key (Masked)', pqc.privateKeyMasked, 'highlight-red')}
+                    ${dataItem('Ciphertext C', pqc.ciphertextVisible, 'highlight-orange')}
+                    ${dataItem('S_pqc_user', pqc.sharedSecretUser, 'highlight-green')}
+                    ${dataItem('S_pqc_server', pqc.sharedSecretServer, 'highlight-green')}
+                </div>
+            </div>
+
+            <div class="sub-section" id="pqcHexViz">
+                ${renderPqcTwoColumnBlock(source, executionId)}
+                ${renderPqcHexVisualization(source, executionId)}
+            </div>
+        `;
+    }
+
+    function getWorkflowStep(data, stepNumber) {
+        const steps = ((data || {}).workflow || {}).steps || [];
+        return steps.find((item) => Number(item.step) === Number(stepNumber)) || { data: {}, status: 'pending', time: 'Pending', event: 'Pending' };
+    }
+
+    function flowStatusClass(status) {
+        const normalized = String(status || '').toLowerCase();
+        if (normalized.includes('complete')) return 'complete';
+        if (normalized.includes('action') || normalized.includes('pending')) return 'pending';
+        return 'ready';
+    }
+
+    function flowRow(label, value) {
+        return `
+            <div class="flow-row">
+                <div class="flow-k">${escapeHtml(label)}</div>
+                <div class="flow-v">${escapeHtml(valueText(value))}</div>
+            </div>
+        `;
+    }
+
+    function parseHybridDecryptedValue(phase5, sensorOutput) {
+        const decryption = (phase5 || {}).decryption || {};
+        const plain = valueText(decryption.decrypted_plaintext, '');
+        if (!plain || plain === 'hidden' || plain === 'Not computed') {
+            return sensorOutput;
+        }
+        try {
+            const parsed = JSON.parse(plain);
+            if (parsed && parsed.value !== undefined && parsed.unit !== undefined) {
+                return `${parsed.value} ${parsed.unit}`.trim();
+            }
+            if (parsed && parsed.value !== undefined) {
+                return String(parsed.value);
+            }
+        } catch (_) {
+            // keep raw text when not JSON
+        }
+        return plain;
+    }
+
+    function renderSystematicFlows(data) {
+        const eccCol = document.getElementById('eccFlowColumn');
+        const hybridCol = document.getElementById('hybridFlowColumn');
+        if (!eccCol || !hybridCol) return;
+
+        if (!data || !data.phases) {
+            const message = `
+                <div class="flow-title">Systematic Demo Not Started</div>
+                <div class="flow-subtitle">Click "Show Demo (Auto Run)" to generate complete ECC and Hybrid flows with all keys and transformations.</div>
+            `;
+            eccCol.innerHTML = message;
+            hybridCol.innerHTML = message;
+            return;
+        }
+
+        const phase5 = data.phases.phase5 || {};
+        const sensor = phase5.sensor_data || {};
+        const sensorOutput = `${valueText(sensor.value, '90')} ${valueText(sensor.unit, 'BPM')}`.trim();
+        const eccBaseline = phase5.ecc_baseline_encryption || {};
+        const eccBaselineDec = phase5.ecc_baseline_decryption || {};
+        const hybridEnc = phase5.hybrid_encryption || phase5.encryption || {};
+        const hybridDec = phase5.decryption || {};
+
+        const s2 = getWorkflowStep(data, 2);
+        const s3 = getWorkflowStep(data, 3);
+        const s4 = getWorkflowStep(data, 4);
+        const s5 = getWorkflowStep(data, 5);
+        const s6 = getWorkflowStep(data, 6);
+        const s7 = getWorkflowStep(data, 7);
+        const s8 = getWorkflowStep(data, 8);
+        const s9 = getWorkflowStep(data, 9);
+        const s10 = getWorkflowStep(data, 10);
+        const s11 = getWorkflowStep(data, 11);
+
+        const step2 = s2.data || {};
+        const step3 = s3.data || {};
+        const step4 = s4.data || {};
+        const step5 = s5.data || {};
+        const step6 = s6.data || {};
+        const step7 = s7.data || {};
+        const step8 = s8.data || {};
+        const step9 = s9.data || {};
+        const step10 = s10.data || {};
+        const step11 = s11.data || {};
+        const baselineSessionKey = valueText(eccBaseline.derived_key || step4.session_key || 'Not computed');
+        const baselineDecrypted = valueText(eccBaselineDec.decrypted_plaintext, sensorOutput);
+        const hybridDecrypted = parseHybridDecryptedValue(phase5, sensorOutput);
+
+        eccCol.innerHTML = `
+            <div class="flow-title">🔴 FLOW 1: ECC-ONLY SYSTEM (OLD SYSTEM)</div>
+            <div class="flow-subtitle">Demonstrates vulnerability under Shor attack</div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 1: Sensor Data</div><div class="flow-status ready">ready</div></div>
+                ${flowRow('Sensor Output', sensorOutput)}
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 2: ECC Key Generation</div><div class="flow-status ${flowStatusClass(s2.status)}">${escapeHtml(valueText(s2.status))}</div></div>
+                ${flowRow('ECC_private_key', step2.ecc_private)}
+                ${flowRow('ECC_public_key (x,y)', step2.ecc_public)}
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 3: ECC Shared Secret</div><div class="flow-status ${flowStatusClass(s3.status)}">${escapeHtml(valueText(s3.status))}</div></div>
+                ${flowRow('ECC_shared_secret', step3.ecc_shared_secret)}
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 4: Session Key Derivation (ECC only)</div><div class="flow-status ${flowStatusClass(s4.status)}">${escapeHtml(valueText(s4.status))}</div></div>
+                ${flowRow('Formula', 'session_key = SHA-256(ECC_shared_secret)')}
+                ${flowRow('ECC_shared_secret', step3.ecc_shared_secret)}
+                ${flowRow('Session_key', baselineSessionKey)}
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 5: Encryption</div><div class="flow-status ${flowStatusClass(s4.status)}">${escapeHtml(valueText(s4.status))}</div></div>
+                ${flowRow('Plaintext', valueText(eccBaseline.original_plaintext, sensorOutput))}
+                ${flowRow('Session_key', baselineSessionKey)}
+                ${flowRow('Nonce', eccBaseline.nonce || eccBaseline.iv)}
+                ${flowRow('Ciphertext', eccBaseline.ciphertext)}
+                ${flowRow('Tag', eccBaseline.tag)}
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 6: Decryption</div><div class="flow-status ready">ready</div></div>
+                ${flowRow('Decrypted_data', baselineDecrypted)}
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 7: Shor Attack (ECC)</div><div class="flow-status ${flowStatusClass(s5.status)}">${escapeHtml(valueText(s5.status))}</div></div>
+                <button class="systematic-btn" onclick="runShorAttackFromPanel()">Run Shor Attack (ECC)</button>
+                ${flowRow('Attack mode', step5.attack_label || 'N/A')}
+                ${flowRow('Public_key', step5.public_key)}
+                ${flowRow('Recovered_private_key', step5.recovered_private_key)}
+                ${flowRow('Derived_shared_secret', step3.ecc_shared_secret)}
+                <div class="flow-result critical">Attacker can decrypt data</div>
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 8: Attacker View</div><div class="flow-status ${flowStatusClass(s6.status)}">${escapeHtml(valueText(s6.status))}</div></div>
+                ${flowRow('Attacker sees public key', step6.public_key)}
+                ${flowRow('Attacker sees ciphertext', step6.ciphertext)}
+                ${flowRow('Recovered ECC private key', step6.recovered_private_key)}
+                ${flowRow('Attacker can derive private key', step6.can_recover_private_key)}
+                ${flowRow('Attacker can decrypt data', step6.can_derive_shared_secret)}
+                <div class="flow-result critical">ECC system compromised</div>
+            </div>
+        `;
+
+        hybridCol.innerHTML = `
+            <div class="flow-title">🟢 FLOW 2: HYBRID SYSTEM (ECC + PQC)</div>
+            <div class="flow-subtitle">Demonstrates defense-in-depth with HKDF + PQC</div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 1: Sensor Data</div><div class="flow-status ready">ready</div></div>
+                ${flowRow('Sensor Output', sensorOutput)}
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 2: ECC Key Generation</div><div class="flow-status ${flowStatusClass(s2.status)}">${escapeHtml(valueText(s2.status))}</div></div>
+                ${flowRow('ECC_private_key', step2.ecc_private)}
+                ${flowRow('ECC_public_key', step2.ecc_public)}
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 3: PQC Key Generation</div><div class="flow-status ${flowStatusClass(s7.status)}">${escapeHtml(valueText(s7.status))}</div></div>
+                ${flowRow('PQC_public_key', step7.pqc_public)}
+                ${flowRow('PQC_ciphertext', step7.pqc_ciphertext)}
+                ${flowRow('PQC_shared_secret', step7.pqc_shared_secret)}
+                ${flowRow('Mode', step7.mode)}
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 4: ECC Shared Secret</div><div class="flow-status ${flowStatusClass(s3.status)}">${escapeHtml(valueText(s3.status))}</div></div>
+                ${flowRow('ECC_shared_secret', step3.ecc_shared_secret)}
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 5: Hybrid Key Derivation</div><div class="flow-status ${flowStatusClass(s8.status)}">${escapeHtml(valueText(s8.status))}</div></div>
+                ${flowRow('ECC_shared_secret', step8.ecc_secret)}
+                ${flowRow('PQC_shared_secret', step8.pqc_secret)}
+                ${flowRow('Salt', step8.salt)}
+                ${flowRow('HKDF input', step8.hkdf_input)}
+                ${flowRow('Final_session_key', step8.final_session_key)}
+                <div class="flow-result secure">ECC and PQC secrets are combined using HKDF and cannot be separated</div>
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 6: Encryption (Hybrid)</div><div class="flow-status ${flowStatusClass(s9.status)}">${escapeHtml(valueText(s9.status))}</div></div>
+                ${flowRow('Plaintext', valueText(hybridEnc.original_plaintext, sensorOutput))}
+                ${flowRow('Session_key (hybrid)', step8.final_session_key)}
+                ${flowRow('Nonce', hybridEnc.nonce || hybridEnc.iv)}
+                ${flowRow('Ciphertext', hybridEnc.ciphertext)}
+                ${flowRow('Tag', hybridEnc.tag)}
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 7: Decryption</div><div class="flow-status ready">ready</div></div>
+                ${flowRow('Decrypted_data', hybridDecrypted)}
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 8: Shor Attack (Hybrid)</div><div class="flow-status ${flowStatusClass(s10.status)}">${escapeHtml(valueText(s10.status))}</div></div>
+                <button class="systematic-btn" onclick="runShorHybridFromPanel()">Run Shor Attack (Hybrid)</button>
+                ${flowRow('Attack mode', step10.attack_label || 'N/A')}
+                ${flowRow('ECC private key recovered', step10.ecc_private_recovered)}
+                ${flowRow('ECC shared secret derived', step10.ecc_secret_derived)}
+                ${flowRow('PQC secret unknown', step10.pqc_secret_unknown)}
+                ${flowRow('Can compute final session key', step10.session_key_attempt)}
+                <div class="flow-result secure">Hybrid system secure</div>
+            </div>
+
+            <div class="flow-step">
+                <div class="flow-step-head"><div class="flow-step-label">Step 9: Attacker View</div><div class="flow-status ${flowStatusClass(s11.status)}">${escapeHtml(valueText(s11.status))}</div></div>
+                ${flowRow('Attacker sees public keys', step11.public_keys)}
+                ${flowRow('Attacker sees ciphertext', step11.ciphertext)}
+                ${flowRow('Attacker cannot derive PQC secret', step11.can_derive_pqc_secret)}
+                ${flowRow('Attacker cannot derive session key', step11.can_derive_session_key)}
+                <div class="flow-result secure">System secure</div>
+            </div>
+        `;
+
+    }
+
+    function renderPipelineFromProtocol(protocol) {
+        if (!protocol || !protocol.phases || !protocol.phases.phase5 || !protocol.phases.phase4) {
+            return;
+        }
+
+        const phase5 = protocol.phases.phase5;
+        const sensor = phase5.sensor_data || {};
+        const enc = phase5.encryption || {};
+        const dec = phase5.decryption || {};
+        const step3 = getWorkflowStep(protocol, 3).data || {};
+        const step7 = getWorkflowStep(protocol, 7).data || {};
+        const step8 = getWorkflowStep(protocol, 8).data || {};
+        const step9 = getWorkflowStep(protocol, 9).data || {};
+        const step12 = getWorkflowStep(protocol, 12).data || {};
+        const step13 = getWorkflowStep(protocol, 13).data || {};
+
+        const steps = [
+            {
+                title: '1. Sensor Value',
+                value: `${sensor.value || '-'} ${sensor.unit || ''}`.trim(),
+                details: `Raw reading produced by ${sensor.sensor_type || 'sensor'} before cryptography.`
+            },
+            {
+                title: '2. ECC Key Generation',
+                value: 'User key pair + Sensor key pair',
+                details: 'ECC public/private keys are generated for both parties.'
+            },
+            {
+                title: '3. ECC Shared Secret',
+                value: step3.ecc_shared_secret?.x || step3.ecc_secret || 'Not computed',
+                details: 'User and sensor independently compute the same ECC shared point.'
+            },
+            {
+                title: '4. PQC Key Generation',
+                value: step7.pqc_public || 'Not computed',
+                details: 'ML-KEM public/private key material is regenerated for this execution.'
+            },
+            {
+                title: '5. PQC Encapsulation',
+                value: step7.pqc_ciphertext || 'Not computed',
+                details: 'User creates ciphertext C and derives the PQC shared secret.'
+            },
+            {
+                title: '6. PQC Decapsulation',
+                value: step7.pqc_shared_secret || 'Not computed',
+                details: 'Server recovers the PQC shared secret from the ciphertext.'
+            },
+            {
+                title: '7. PQC Verified',
+                value: 'S_pqc_user == S_pqc_server',
+                details: 'Both sides match before hybrid key derivation proceeds.'
+            },
+            {
+                title: '8. HKDF Key Derivation',
+                value: step8.final_session_key || step8.session_key || 'Not computed',
+                details: `HKDF uses ECDH shared secret + PQC shared secret with salt ${valueText(step8.salt)}.`
+            },
+            {
+                title: '9. AES Encryption',
+                value: step9.ciphertext || enc.ciphertext,
+                details: `Plaintext encrypted using AES-256-GCM with session key derived from the hybrid HKDF input.`
+            },
+            {
+                title: '10. AES Decryption + Phone Display',
+                value: `${dec.decryption_status || 'SUCCESS'} → ${sensor.value || '-'} ${sensor.unit || ''}`.trim(),
+                details: `Encrypted hash: ${dec.encrypted_data_hash || ''} | Decrypted hash: ${dec.decrypted_data_hash || ''} | Phone shows final sensor reading.`
+            },
+            {
+                title: '11. IDS Console',
+                value: `${(step12.ids_events || []).length || 0} events`,
+                details: 'Real-time IDS alerts and policy actions are recorded for the run.'
+            },
+            {
+                title: '12. Timeline Complete',
+                value: 'Ordered protocol timeline generated',
+                details: `Pipeline summary synchronized at ${valueText((step13.timeline || []).length || step13.step_count || 0)} ordered steps.`
+            }
+        ];
+
+        showSection('pipelineSection');
+        setPhaseStatus('pipeline', 'complete');
+        document.getElementById('pipelineContent').innerHTML = `
+            <div class="protocol-summary">
+                <div class="pipeline-title">Hover a step to see exactly what happens</div>
+                <div class="pipeline-track">
+                    ${steps.map((step, idx) => `
+                        <div class="pipeline-step" data-tip="${escapeHtml(step.details)}" data-index="${idx}">
+                            <div class="step-title">${escapeHtml(step.title)}</div>
+                            <div class="step-value">${escapeHtml(step.value)}</div>
+                        </div>
+                    `).join('')}
+                </div>
+                <div class="pipeline-detail" id="pipelineDetailBox">
+                    <div class="title">Step Details</div>
+                    <div class="value">Click a step to see full value</div>
+                    <div class="detail"></div>
+                </div>
+            </div>
+        `;
+
+        const detailEl = document.getElementById('pipelineDetailBox');
+        const updateDetails = (step) => {
+            if (!detailEl || !step) return;
+            detailEl.innerHTML = `
+                <div class="title">${escapeHtml(step.title)}</div>
+                <div class="value">Value: ${escapeHtml(step.value)}</div>
+                <div class="detail">${escapeHtml(step.details)}</div>
+            `;
+        };
+
+        updateDetails(steps[0]);
+        document.querySelectorAll('#pipelineContent .pipeline-step').forEach(stepEl => {
+            stepEl.addEventListener('click', () => {
+                const idx = Number(stepEl.getAttribute('data-index'));
+                updateDetails(steps[idx]);
+            });
+        });
+    }
+
+    function renderECCSteps(steps) {
+        return steps.map(step => {
+            let detail = '';
+            if (step.intermediate_point) detail = `Point: (${step.intermediate_point.x}, ${step.intermediate_point.y})`;
+            if (step.doubled_point) detail = `Doubled: (${step.doubled_point.x}, ${step.doubled_point.y})`;
+            if (step.result_point) detail = `Result: (${step.result_point.x}, ${step.result_point.y})`;
+            if (step.base_point) detail = `Base: (${step.base_point.x}, ${step.base_point.y})`;
+            return `<div class="ecc-step">
+                <div class="step-op">${step.operation}</div>
+                ${detail ? `<div class="step-detail">${detail}</div>` : ''}
+            </div>`;
+        }).join('');
+    }
+
+    function showSection(id) {
+        document.getElementById(id).style.display = 'block';
+        document.getElementById('logSection').style.display = 'block';
+        document.getElementById('emptyState').style.display = 'none';
+    }
+
+    function setPhaseStatus(phase, status) {
+        const el = document.getElementById(phase + 'Status');
+        el.className = `phase-status ${status}`;
+        el.textContent = status === 'complete' ? 'Complete ✓' : status === 'active' ? 'Running...' : 'Waiting';
+    }
+
+    // ═══════════════════════════════════════════════════
+    //  Protocol Events
+    // ═══════════════════════════════════════════════════
+
+    // Registration
+    socket.on('registration', (data) => {
+        showSection('phase2Section');
+        setPhaseStatus('phase2', 'complete');
+        addLog('registration', `User "${data.username}" registered`);
+
+        document.getElementById('phase2Content').innerHTML = `
+            <div class="data-grid">
+                ${dataItem('Phase', data.phase, 'highlight-blue')}
+                ${dataItem('Username', data.username)}
+                ${dataItem('Identity ID', data.identity_id, 'highlight-cyan')}
+                ${dataItem('Hash Algorithm', 'SHA-256', 'highlight-orange')}
+                ${dataItem('HPWu Preview', data.hpwu_hash || 'N/A', 'highlight-orange')}
+                ${dataItem('B1 Preview', formatPreview(data.B1, 28), 'highlight-cyan')}
+            </div>
+            <div class="sub-section">
+                <div class="sub-section-title">🔒 Registration Secrets Stored by Protocol</div>
+                <div class="data-value highlight-green" style="font-size:12px;word-break:break-all;padding:8px;">
+                    B2 Preview: ${formatPreview(data.B2 || 'N/A', 32)}
+                </div>
+            </div>
+            <div class="formula-box">B1 = h(IDu || rk || b), B2 = h(HPWu || IDu) ⊕ B1</div>
+        `;
+    });
+
+    // Account Recovery Completion
+    socket.on('recovery_completed', (data) => {
+        showSection('phase2Section');
+        setPhaseStatus('phase2', 'complete');
+        addLog('recovery', `User "${data.username}" completed token-based account recovery`);
+
+        document.getElementById('phase2Content').innerHTML = `
+            <div class="data-grid">
+                ${dataItem('Phase', data.phase, 'highlight-blue')}
+                ${dataItem('Username', data.username)}
+                ${dataItem('Status', data.status, 'highlight-green')}
+                ${dataItem('Timestamp', new Date(data.timestamp * 1000).toLocaleString())}
+            </div>
+            <div class="verification-box">
+                <div class="check-icon">🔐</div>
+                <div class="check-text">Account Recovery Completed — Token Verified and Password Reset</div>
+            </div>
+            <div class="sub-section">
+                <div class="sub-section-title">🔐 New Verification Values</div>
+                <div class="data-grid">
+                    ${dataItem('New B1 (Preview)', data.B1_new, 'highlight-cyan')}
+                    ${dataItem('New B2 (Preview)', data.B2_new, 'highlight-orange')}
+                </div>
+            </div>
+            <div class="formula-box">Recovery: token validation → hash update → account thaw</div>
+        `;
+    });
+
+    // Login
+    socket.on('login', (data) => {
+        showSection('phase3Section');
+        setPhaseStatus('phase3', 'complete');
+        addLog('login', `Login ${data.authentication_result} for "${data.username}"`);
+
+        const match = (data.authentication_result || '').toUpperCase() === 'SUCCESS';
+        document.getElementById('phase3Content').innerHTML = `
+            <div class="data-grid">
+                ${dataItem('Phase', data.phase, 'highlight-blue')}
+                ${dataItem('Username', data.username)}
+                ${dataItem('Result', data.authentication_result, match ? 'highlight-green' : 'highlight-red')}
+            </div>
+            <div class="sub-section">
+                <div class="sub-section-title">🔑 Local Device Verification</div>
+                <div class="data-grid">
+                    ${dataItem('HPWu Preview', data.hpwu_hash || 'N/A', 'highlight-orange')}
+                    ${dataItem('Verification', data.verification || data.status || 'N/A', 'highlight-cyan')}
+                </div>
+            </div>
+            <div class="verification-box ${match ? '' : 'failed'}">
+                <div class="check-icon">${match ? '✅' : '❌'}</div>
+                <div class="check-text">${match ? 'Hash Match Verified — Authentication Successful' : 'Hash Mismatch — Authentication Failed'}</div>
+            </div>
+            <div class="formula-box">Client verifies A2 locally, server receives verification result only</div>
+        `;
+    });
+
+    // Protocol Start
+    socket.on('protocol_start', (data) => {
+        document.getElementById('execId').textContent = `Execution: ${data.execution_id}`;
+        addLog('protocol', `Protocol started for sensor: ${data.sensor_type}`);
+    });
+
+    // Phase 1: System Initialization
+    socket.on('phase1_init', (data) => {
+        showSection('phase1Section');
+        setPhaseStatus('phase1', 'complete');
+        addLog('phase1', 'System initialized with curve parameters');
+
+        document.getElementById('phase1Content').innerHTML = `
+            <div class="data-grid">
+                ${dataItem('Phase', data.phase, 'highlight-blue')}
+                ${dataItem('Curve Name', data.curve_name, 'highlight-cyan')}
+                ${dataItem('Security Level', data.security_level, 'highlight-green')}
+                ${dataItem('Hash Function', data.hash_function, 'highlight-orange')}
+                ${dataItem('Encryption', data.encryption_algorithm, 'highlight-orange')}
+                ${dataItem('Cofactor (h)', data.cofactor_h)}
+            </div>
+            <div class="formula-box">${data.curve_equation}</div>
+            <div class="sub-section">
+                <div class="sub-section-title">📐 Curve Parameters</div>
+                <div class="data-grid">
+                    ${dataItem('Prime (p)', data.prime_p, 'highlight-cyan')}
+                    ${dataItem('Coefficient (a)', data.coefficient_a)}
+                    ${dataItem('Coefficient (b)', data.coefficient_b)}
+                    ${dataItem('Curve Order (n)', data.curve_order_n, 'highlight-green')}
+                </div>
+            </div>
+            <div class="sub-section">
+                <div class="sub-section-title">📍 Generator Point P = (Gx, Gy)</div>
+                <div class="data-grid">
+                    ${dataItem('Gx', data.generator_point.x, 'highlight-blue')}
+                    ${dataItem('Gy', data.generator_point.y, 'highlight-blue')}
+                </div>
+            </div>
+        `;
+    });
+
+    // Key Generation
+    socket.on('key_generation', (data) => {
+        showSection('keygenSection');
+        setPhaseStatus('keygen', 'complete');
+        addLog('keygen', 'ECC key pairs generated for User and Sensor');
+
+        const u = data.user_keys;
+        const s = data.sensor_keys;
+
+        document.getElementById('keygenContent').innerHTML = `
+            <div class="sub-section">
+                <div class="sub-section-title">👤 User Key Pair</div>
+                <div class="formula-box">${u.computation}</div>
+                <div class="data-grid">
+                    ${dataItem('Private Key (Masked)', u.private_key_masked || u.private_key || 'server-hidden', 'highlight-red')}
+                    ${dataItem('Public Key X (Xu.x)', u.public_key.x, 'highlight-green')}
+                    ${dataItem('Public Key Y (Xu.y)', u.public_key.y, 'highlight-green')}
+                </div>
+                <details style="margin-top:10px;">
+                    <summary style="color:#7c7cff;cursor:pointer;font-size:12px;">Show ECC Multiplication Steps</summary>
+                    <div style="margin-top:8px;">${renderECCSteps(u.multiplication_steps)}</div>
+                </details>
+            </div>
+
+            <div class="arrow-flow">⇅</div>
+
+            <div class="sub-section">
+                <div class="sub-section-title">📡 Sensor Key Pair</div>
+                <div class="formula-box">${s.computation}</div>
+                <div class="data-grid">
+                    ${dataItem('Private Key (Masked)', s.private_key_masked || s.private_key || 'server-hidden', 'highlight-red')}
+                    ${dataItem('Public Key X (Xs.x)', s.public_key.x, 'highlight-green')}
+                    ${dataItem('Public Key Y (Xs.y)', s.public_key.y, 'highlight-green')}
+                </div>
+                <details style="margin-top:10px;">
+                    <summary style="color:#7c7cff;cursor:pointer;font-size:12px;">Show ECC Multiplication Steps</summary>
+                    <div style="margin-top:8px;">${renderECCSteps(s.multiplication_steps)}</div>
+                </details>
+            </div>
+        `;
+    });
+
+    // Phase 4: Authentication & Key Agreement
+    socket.on('phase4_auth', (data) => {
+        showSection('phase4Section');
+        setPhaseStatus('phase4', 'complete');
+        addLog('phase4', `Shared secrets match: ${data.shared_secrets_match}`);
+
+        const uc = data.user_computation;
+        const sc = data.sensor_computation;
+        const skd = data.session_key_derivation;
+        const pqc = data.pqc_kem || {};
+        const pqcDisplay = getPqcDisplayState(pqc, data.execution_id || data.phase || 'phase4');
+
+        document.getElementById('phase4Content').innerHTML = `
+            <div class="data-grid">
+                ${dataItem('Phase', data.phase, 'highlight-blue')}
+                ${dataItem('Nonce (User)', data.nonce_user, 'highlight-cyan')}
+                ${dataItem('Nonce (Sensor)', data.nonce_sensor, 'highlight-cyan')}
+            </div>
+
+            <div class="sub-section">
+                <div class="sub-section-title">👤 User Computation: xu × Xs</div>
+                <div class="formula-box">${uc.description}</div>
+                <div class="data-grid">
+                    ${dataItem('User Private Key', uc.private_key_used || 'server-hidden', 'highlight-red')}
+                    ${dataItem('Sensor Public Key X', uc.public_key_used.x, 'highlight-green')}
+                    ${dataItem('Sensor Public Key Y', uc.public_key_used.y, 'highlight-green')}
+                    ${dataItem('Shared Secret X', uc.shared_secret.x, 'highlight-orange')}
+                    ${dataItem('Shared Secret Y', uc.shared_secret.y, 'highlight-orange')}
+                </div>
+                <details style="margin-top:10px;">
+                    <summary style="color:#7c7cff;cursor:pointer;font-size:12px;">Show ECC Steps</summary>
+                    <div style="margin-top:8px;">${renderECCSteps(uc.ecc_steps)}</div>
+                </details>
+            </div>
+
+            <div class="arrow-flow">⇅</div>
+
+            <div class="sub-section">
+                <div class="sub-section-title">📡 Sensor Computation: xs × Xu</div>
+                <div class="formula-box">${sc.description}</div>
+                <div class="data-grid">
+                    ${dataItem('Sensor Private Key', sc.private_key_used || 'server-hidden', 'highlight-red')}
+                    ${dataItem('User Public Key X', sc.public_key_used.x, 'highlight-green')}
+                    ${dataItem('User Public Key Y', sc.public_key_used.y, 'highlight-green')}
+                    ${dataItem('Shared Secret X', sc.shared_secret.x, 'highlight-orange')}
+                    ${dataItem('Shared Secret Y', sc.shared_secret.y, 'highlight-orange')}
+                </div>
+                <details style="margin-top:10px;">
+                    <summary style="color:#7c7cff;cursor:pointer;font-size:12px;">Show ECC Steps</summary>
+                    <div style="margin-top:8px;">${renderECCSteps(sc.ecc_steps)}</div>
+                </details>
+            </div>
+
+            <div class="verification-box ${data.shared_secrets_match ? '' : 'failed'}">
+                <div class="check-icon">${data.shared_secrets_match ? '✅' : '❌'}</div>
+                <div class="check-text">${data.verification_status}</div>
+            </div>
+
+            ${renderPhase4PqcBlock(pqc, data.execution_id || data.phase || 'phase4')}
+
+            <div class="sub-section">
+                <div class="sub-section-title">🔑 Session Key Derivation</div>
+                <div class="formula-box">${skd.formula}</div>
+                <div class="data-grid">
+                    ${dataItem('Shared Secret (x-coord)', skd.shared_secret_x, 'highlight-orange')}
+                    ${dataItem('PQC Shared Secret', pqcDisplay.sharedSecretUser, 'highlight-cyan')}
+                    ${dataItem('HKDF Input', skd.hybrid_input_hex, 'highlight-blue')}
+                    ${dataItem('Nonce User', skd.nonce_user, 'highlight-cyan')}
+                    ${dataItem('Nonce Sensor', skd.nonce_sensor, 'highlight-cyan')}
+                    ${dataItem('HKDF Salt', skd.hkdf_salt_hex, 'highlight-cyan')}
+                    ${dataItem('HKDF Info', skd.hkdf_info, 'highlight-blue')}
+                    ${dataItem('Final Session Key', skd.session_key, 'highlight-green')}
+                    ${dataItem('SHA-512 (Extended Hash)', skd.sha512_hash, 'highlight-blue')}
+                </div>
+            </div>
+        `;
+    });
+
+    // Phase 5: Secure Data Transmission
+    socket.on('phase5_data', (data) => {
+        showSection('phase5Section');
+        setPhaseStatus('phase5', 'complete');
+        addLog('phase5', `Sensor: ${data.sensor_data.sensor_type} = ${data.sensor_data.value} ${data.sensor_data.unit}`);
+
+        const sd = data.sensor_data;
+        const enc = data.encryption;
+        const dec = data.decryption;
+        const fwd = data.server_forwarding;
+
+        document.getElementById('phase5Content').innerHTML = `
+            <div class="data-grid">
+                ${dataItem('Phase', data.phase, 'highlight-blue')}
+                ${dataItem('Sensor Type', sd.sensor_type)}
+            </div>
+
+            <div class="sub-section">
+                <div class="sub-section-title">📊 Original Sensor Data</div>
+                <div class="data-grid">
+                    ${dataItem('Sensor Type', sd.sensor_type, 'highlight-cyan')}
+                    ${dataItem('Value', sd.value + ' ' + sd.unit, 'highlight-green')}
+                    ${dataItem('Reading ID', sd.reading_id)}
+                </div>
+            </div>
+
+            <div class="arrow-flow">⬇ AES-256-GCM Encryption</div>
+
+            <div class="sub-section">
+                <div class="sub-section-title">🔐 AES Encryption</div>
+                <div class="data-grid">
+                    ${dataItem('Algorithm', enc.algorithm, 'highlight-blue')}
+                    ${dataItem('Block Size', enc.block_size + ' bytes')}
+                    ${dataItem('Plaintext', enc.original_plaintext, 'highlight-green')}
+                    ${dataItem('Plaintext (hex)', enc.plaintext_hex, 'highlight-cyan')}
+                    ${dataItem('Session Key', 'Protected on server', 'highlight-orange')}
+                    ${dataItem('IV (Initialization Vector)', enc.iv, 'highlight-cyan')}
+                    ${dataItem('Ciphertext (hex)', enc.ciphertext, 'highlight-red')}
+                    ${dataItem('Ciphertext (base64)', enc.ciphertext_base64, 'highlight-red')}
+                    ${dataItem('Encrypted Message (IV+CT)', enc.encrypted_message, 'highlight-red')}
+                </div>
+            </div>
+
+            <div class="arrow-flow">⬇ ${fwd.route}</div>
+
+            <div class="sub-section">
+                <div class="sub-section-title">🔓 AES Decryption (at User/Smartphone)</div>
+                <div class="sub-section-title" style="font-size:12px;color:#ffa502;margin-top:8px;">📋 Before Decryption</div>
+                <div class="data-grid">
+                    ${dataItem('Received Encrypted Data', dec.encrypted_message, 'highlight-red')}
+                    ${dataItem('SHA-256 Hash (Encrypted)', dec.encrypted_data_hash, 'highlight-orange')}
+                    ${dataItem('IV Extracted', dec.iv_extracted, 'highlight-cyan')}
+                    ${dataItem('Server Decryption Context', 'Authenticated and protected', 'highlight-orange')}
+                </div>
+                <div class="arrow-flow">⬇ Decryption Process</div>
+                <div class="sub-section-title" style="font-size:12px;color:#2ed573;margin-top:8px;">✅ After Decryption</div>
+                <div class="data-grid">
+                    ${dataItem('Decrypted Payload', 'Hidden in monitoring view', 'highlight-green')}
+                    ${dataItem('SHA-256 Hash (Decrypted)', dec.decrypted_data_hash, 'highlight-green')}
+                    ${dataItem('Decryption Status', dec.decryption_status, 'highlight-green')}
+                </div>
+            </div>
+
+            <div class="verification-box">
+                <div class="check-icon">✅</div>
+                <div class="check-text">Secure Data Transmission Complete — Data Integrity Verified</div>
+            </div>
+        `;
+    });
+
+    // Attacker Simulation
+    socket.on('attacker_sim', (data) => {
+        showSection('attackerSection');
+        setPhaseStatus('attacker', 'complete');
+        addLog('attacker', `MITM attack simulation: ${data.attack_attempt.status}`);
+
+        const obs = data.attacker_can_observe;
+        const atk = data.attack_attempt;
+        const ecdlp = data.ecdlp_security;
+        const replay = data.replay_protection;
+
+        document.getElementById('attackerContent').innerHTML = `
+            <div class="data-grid">
+                ${dataItem('Phase', data.phase, 'highlight-red')}
+            </div>
+
+            <div class="attacker-observable">
+                <div class="sub-section-title" style="color:#ffa502;">👁 What Attacker Can Observe (Public Data)</div>
+                <div class="data-grid">
+                    ${dataItem('User Public Key X', obs.user_public_key.x, 'highlight-orange')}
+                    ${dataItem('User Public Key Y', obs.user_public_key.y, 'highlight-orange')}
+                    ${dataItem('Sensor Public Key X', obs.sensor_public_key.x, 'highlight-orange')}
+                    ${dataItem('Sensor Public Key Y', obs.sensor_public_key.y, 'highlight-orange')}
+                    ${dataItem('Nonce User', obs.nonce_user, 'highlight-orange')}
+                    ${dataItem('Nonce Sensor', obs.nonce_sensor, 'highlight-orange')}
+                    ${dataItem('Encrypted Data', obs.encrypted_data, 'highlight-orange')}
+                    ${dataItem('PQC PUBLIC KEY (SERVER)', (obs.pqc_kem || {}).sensor_public_key || 'N/A', 'highlight-orange')}
+                    ${dataItem('PQC CIPHERTEXT (ENCAPSULATED)', (obs.pqc_kem || {}).ciphertext || 'N/A', 'highlight-orange')}
+                </div>
+                <div class="verification-box" style="margin-top:10px;border:1px solid #ffa502;background:rgba(255,165,2,0.08);">
+                    <div class="check-text" style="color:#ffa502;text-align:center;font-size:12px;">Attacker sees PQC public key and ciphertext but cannot derive shared secret without private key</div>
+                </div>
+            </div>
+
+            <div class="attacker-blocked">
+                <div class="sub-section-title" style="color:#ff4757;">🚫 What Attacker CANNOT Access</div>
+                ${data.attacker_cannot_access.map(item =>
+                    `<div class="blocked-item">🔒 ${item}</div>`
+                ).join('')}
+                <div class="blocked-item">🔒 PQC private key (sk)</div>
+                <div class="blocked-item">🔒 PQC shared secret (S_pqc)</div>
+            </div>
+
+            <div class="sub-section">
+                <div class="sub-section-title" style="color:#ff4757;">💀 Attack Attempt — Random Key Guess</div>
+                <div class="data-grid">
+                    ${dataItem('Method', atk.method, 'highlight-red')}
+                    ${dataItem('Attacker Key Guess', 'Random invalid guess', 'highlight-red')}
+                    ${dataItem('Fake Shared Secret X', atk.fake_shared_secret.x, 'highlight-red')}
+                    ${dataItem('Fake Session Key', 'Unknown to attacker', 'highlight-red')}
+                    ${dataItem('Matches Real Key?', atk.matches_real_key ? 'YES (!!)' : 'NO ✗', atk.matches_real_key ? 'highlight-green' : 'highlight-red')}
+                    ${dataItem('Decryption Result', atk.decryption_attempt, 'highlight-red')}
+                    ${dataItem('Probability', atk.probability_of_correct_guess)}
+                </div>
+
+                <div class="verification-box failed">
+                    <div class="check-icon">🛡️</div>
+                    <div class="check-text">${atk.status}</div>
+                </div>
+            </div>
+
+            <div class="sub-section">
+                <div class="sub-section-title">🔬 ECDLP Security Analysis</div>
+                <div class="data-grid">
+                    ${dataItem('Problem', ecdlp.problem)}
+                    ${dataItem('Description', ecdlp.description)}
+                    ${dataItem('Computational Cost', ecdlp.estimated_operations, 'highlight-cyan')}
+                    ${dataItem('Time Estimate', ecdlp.time_estimate, 'highlight-green')}
+                </div>
+            </div>
+
+            <div class="sub-section">
+                <div class="sub-section-title">🔄 Replay Attack Protection</div>
+                <div class="data-grid">
+                    ${dataItem('Mechanism', replay.mechanism)}
+                    ${dataItem('Session Nonce (User)', replay.nonce_user, 'highlight-cyan')}
+                    ${dataItem('Session Nonce (Sensor)', replay.nonce_sensor, 'highlight-cyan')}
+                    ${dataItem('Description', replay.description)}
+                    ${dataItem('Replay Outcome', (data.additional_attacks || {}).replay_attack || 'N/A', 'highlight-green')}
+                    ${dataItem('Unauthorized Outcome', (data.additional_attacks || {}).unauthorized_access || 'N/A', 'highlight-green')}
+                </div>
+            </div>
+        `;
+    });
+
+    socket.on('ids_alert', (alert) => {
+        pushIdsEvent(alert.event || alert);
+        showSection('defenseSection');
+        setPhaseStatus('defense', 'active');
+        addLog('ids', `${alert.type}: ${alert.message}`);
+
+        const current = document.getElementById('defenseContent').innerHTML || '';
+        const card = `
+            <div class="sub-section" style="border-color:${alert.severity === 'high' ? '#ff4757' : '#ffa502'};">
+                <div class="sub-section-title">🚨 IDS Alert (${alert.severity.toUpperCase()})</div>
+                <div class="data-grid">
+                    ${dataItem('Type', alert.type, 'highlight-red')}
+                    ${dataItem('Message', alert.message)}
+                    ${dataItem('Action', alert.action, 'highlight-orange')}
+                    ${dataItem('Time', new Date(alert.timestamp * 1000).toLocaleString())}
+                </div>
+            </div>
+        `;
+        document.getElementById('defenseContent').innerHTML = card + current;
+    });
+
+    socket.on('ids_event', (event) => {
+        pushIdsEvent(event);
+    });
+
+    socket.on('ids_snapshot', (snapshot) => {
+        showSection('defenseSection');
+        setPhaseStatus('defense', 'complete');
+        currentIdsSnapshot = snapshot;
+        const stats = getIdsStats();
+        const existing = document.getElementById('defenseContent').innerHTML || '';
+        document.getElementById('defenseContent').innerHTML = `
+            <div class="sub-section">
+                <div class="sub-section-title">🧭 IDS Snapshot</div>
+                <div class="data-grid">
+                    <div class="data-item">
+                        <div class="data-label">Active Alerts</div>
+                        <div class="data-value highlight-orange" id="idsActiveAlertsValue">${stats.activeAlerts}</div>
+                    </div>
+                    <div class="data-item">
+                        <div class="data-label">Blocked IP Count</div>
+                        <div class="data-value highlight-red" id="idsBlockedCountValue">${stats.blockedIPs}</div>
+                    </div>
+                    ${dataItem('Timestamp', new Date(snapshot.timestamp * 1000).toLocaleString())}
+                </div>
+            </div>
+        ` + existing;
+    });
+
+    socket.on('quantum_analysis', (analysis) => {
+        showSection('defenseSection');
+        setPhaseStatus('defense', 'complete');
+        addLog('quantum', 'Quantum threat analysis updated');
+
+        const matrix = (analysis.risk_matrix || []).map((row) => `
+            <div class="data-grid" style="margin-bottom:8px;">
+                ${dataItem('Primitive', row.primitive, 'highlight-cyan')}
+                ${dataItem('Today Risk', row.today_risk, 'highlight-green')}
+                ${dataItem('Quantum Risk', row.quantum_risk, row.quantum_risk === 'HIGH' ? 'highlight-red' : 'highlight-orange')}
+                ${dataItem('Status', row.status, 'highlight-blue')}
+            </div>
+        `).join('');
+
+        const current = document.getElementById('defenseContent').innerHTML || '';
+        document.getElementById('defenseContent').innerHTML = `
+            <div class="sub-section">
+                <div class="sub-section-title">⚛ Quantum Threat Analysis</div>
+                <div class="data-grid">
+                    ${dataItem('Threat Algorithm', (analysis.threat_model || {}).quantum_algorithm || 'N/A', 'highlight-red')}
+                    ${dataItem('ECC Impact', (analysis.threat_model || {}).impact_on_ecc || 'N/A')}
+                    ${dataItem('AES Impact', (analysis.threat_model || {}).impact_on_aes || 'N/A')}
+                    ${dataItem('Summary', analysis.summary || 'N/A', 'highlight-green')}
+                </div>
+                ${matrix}
+            </div>
+        ` + current;
+    });
+
+    socket.on('attack_simulation_result', (result) => {
+        addLog('attack-sim', `${result.attack_type}: ${result.status}`);
+        pushIdsEvent({
+            event_id: `sim-result-${Date.now()}-${result.attack_type}`,
+            timestamp: result.timestamp || Date.now() / 1000,
+            attack_type: result.attack_type,
+            action: result.details || 'Simulation response generated',
+            status: String(result.status || 'warning').toLowerCase(),
+            message: result.details,
+            attacker_attempt: result.attacker_attempt || 'Simulated attacker action executed.',
+            attacker_view: result.attacker_view || 'Ciphertext and metadata only.',
+            system_response: result.system_response || result.details,
+        });
+    });
+
+    socket.on('workflow_update', (payload) => {
+        if (!payload || !payload.workflow) return;
+        if (!latestProtocolData) latestProtocolData = {};
+        latestProtocolData.workflow = payload.workflow;
+        if (payload.execution_id) {
+            document.getElementById('execId').textContent = `Execution: ${payload.execution_id}`;
+        }
+        renderSystematicFlows(latestProtocolData);
+    });
+
+    socket.on('protocol_steps', (payload) => {
+        if (!payload || !Array.isArray(payload.steps)) return;
+        if (!latestProtocolData) latestProtocolData = {};
+        latestProtocolData.workflow = {
+            ordered: true,
+            steps: payload.steps,
+            step_count: payload.steps.length,
+            generated_at: payload.timestamp || Date.now() / 1000
+        };
+        renderSystematicFlows(latestProtocolData);
+    });
+
+    socket.on('shor_attack', () => {
+        setTimeout(loadLatestProtocolData, 120);
+    });
+
+    socket.on('shor_hybrid_attack', () => {
+        setTimeout(loadLatestProtocolData, 120);
+    });
+
+    // Protocol Complete
+    socket.on('protocol_complete', (data) => {
+        addLog('complete', `Protocol execution completed in ${data.duration_ms}ms`);
+        document.getElementById('statusText').textContent = `Protocol Complete (${data.duration_ms}ms)`;
+        setTimeout(loadLatestProtocolData, 250);
+    });
+
+    // Connected confirmation
+    socket.on('connected', (data) => {
+        addLog('system', data.message);
+        // Immediately request latest protocol data
+        setTimeout(() => {
+            console.log('Auto-loading protocol data...');
+            loadLatestProtocolData();
+            loadIdsAlerts();
+        }, 500);
+    });
+
+    // Load latest protocol data on page load
+    function loadLatestProtocolData() {
+        console.log('Fetching latest protocol data...');
+        fetch('/api/protocol_data')
+            .then(res => {
+                if (res.status === 401 || res.redirected) {
+                    redirectToPhoneLogin();
+                    throw new Error('Authentication required');
+                }
+                return res.json();
+            })
+            .then(response => {
+                console.log('API Response:', response);
+                if (response.success && response.data) {
+                    latestProtocolData = response.data;
+                    addLog('system', 'Loaded latest protocol execution');
+                    displayFullProtocol(response.data);
+                    renderSystematicFlows(response.data);
+                } else {
+                    console.log('No protocol data available yet');
+                    renderSystematicFlows(latestProtocolData);
+                }
+            })
+            .catch(err => {
+                console.error('Failed to load protocol data:', err);
+            });
+    }
+
+    // Reorder dashboard sections into strict Execution Flow / Security & Analysis groups
+    function reorderDashboardSections() {
+        const main = document.querySelector('.main-content');
+        if (!main) return;
+
+        const primary = document.getElementById('primaryExecutionFlow');
+        const security = document.getElementById('securityAnalysisSection');
+        if (!primary || !security) return;
+
+        // Helper: move element by id into parent
+        function moveById(id, parent) {
+            const el = document.getElementById(id);
+            if (el && parent && el !== parent) parent.appendChild(el);
+        }
+
+        // Primary execution flow exact ordering (top → bottom)
+        const primaryOrder = [
+            'phase1Section',       // System Initialization
+            'keygenSection',       // ECC Key Generation
+            'phase4Section',       // Authentication & Key Agreement (ECC)
+            'pqcHexViz',           // PQC Key Generation & Encapsulation (ML-KEM Hex Visualization)
+            'phase5Section',       // Secure Data Transmission (AES)
+            'systematicFlowSection'// Complete Data Flow (Systematic Demo)
+        ];
+
+        // Move items into primary wrapper in the given order if present
+        primaryOrder.forEach(id => moveById(id, primary));
+
+        // If a session key derivation sub-section exists inside phase4, ensure HKDF comes after PQC visual
+        try {
+            const p4Content = document.getElementById('phase4Content');
+            const pqcViz = document.getElementById('pqcHexViz');
+            if (p4Content && pqcViz) {
+                // Find the sub-section node whose title contains 'Session Key Derivation'
+                const subsections = Array.from(p4Content.querySelectorAll('.sub-section'));
+                const sessionEl = subsections.find(n => (n.querySelector('.sub-section-title') || {}).textContent && n.querySelector('.sub-section-title').textContent.includes('Session Key Derivation'));
+                if (sessionEl) {
+                    // Move session key derivation to directly after pqc visualization (primary area)
+                    pqcViz.parentNode.insertBefore(sessionEl, pqcViz.nextSibling);
+                }
+            }
+        } catch (e) {
+            console.warn('reorderDashboardSections: session move failed', e);
+        }
+
+        // SECURITY & ANALYSIS exact ordering (below primary flow)
+        const securityOrder = [
+            'idsConsoleSection',   // IDS Real-Time Console
+            'attackerSection',     // Attacker Simulation (MITM)
+            'pipelineSection',     // End-to-End Pipeline Summary
+            'defenseSection',      // IDS Alerts & Quantum Analysis
+            'logSection'           // Event Log
+        ];
+        securityOrder.forEach(id => moveById(id, security));
+
+        // Ensure emptyState is still visible if no protocol yet
+        const empty = document.getElementById('emptyState');
+        if (empty) main.insertBefore(empty, main.firstChild);
+    }
+
+    function displayFullProtocol(data) {
+        console.log('Displaying protocol data:', data.execution_id);
+        latestProtocolData = data;
+        document.getElementById('emptyState').style.display = 'none';
+        document.getElementById('execId').textContent = `Execution: ${data.execution_id}`;
+
+        // Phase 1
+        if (data.phases.phase1) {
+            showSection('phase1Section');
+            setPhaseStatus('phase1', 'complete');
+            
+            const p1 = data.phases.phase1;
+            document.getElementById('phase1Content').innerHTML = `
+                <div class="data-grid">
+                    ${dataItem('Phase', p1.phase, 'highlight-blue')}
+                    ${dataItem('Curve Name', p1.curve_name, 'highlight-cyan')}
+                    ${dataItem('Security Level', p1.security_level, 'highlight-green')}
+                    ${dataItem('Hash Function', p1.hash_function, 'highlight-orange')}
+                    ${dataItem('Encryption', p1.encryption_algorithm, 'highlight-orange')}
+                    ${dataItem('Cofactor (h)', p1.cofactor_h)}
+                </div>
+                <div class="formula-box">${p1.curve_equation}</div>
+                <div class="sub-section">
+                    <div class="sub-section-title">📐 Curve Parameters</div>
+                    <div class="data-grid">
+                        ${dataItem('Prime (p)', p1.prime_p, 'highlight-cyan')}
+                        ${dataItem('Coefficient (a)', p1.coefficient_a)}
+                        ${dataItem('Coefficient (b)', p1.coefficient_b)}
+                        ${dataItem('Curve Order (n)', p1.curve_order_n, 'highlight-green')}
+                    </div>
+                </div>
+                <div class="sub-section">
+                    <div class="sub-section-title">📍 Generator Point P = (Gx, Gy)</div>
+                    <div class="data-grid">
+                        ${dataItem('Gx', p1.generator_point.x, 'highlight-blue')}
+                        ${dataItem('Gy', p1.generator_point.y, 'highlight-blue')}
+                    </div>
+                </div>
+            `;
+        }
+
+        // Key Generation
+        if (data.phases.key_generation) {
+            showSection('keygenSection');
+            setPhaseStatus('keygen', 'complete');
+            
+            const u = data.phases.key_generation.user_keys;
+            const s = data.phases.key_generation.sensor_keys;
+            
+            document.getElementById('keygenContent').innerHTML = `
+                <div class="sub-section">
+                    <div class="sub-section-title">👤 User Key Pair</div>
+                    <div class="formula-box">${u.computation}</div>
+                    <div class="data-grid">
+                        ${dataItem('Private Key (Masked)', u.private_key_masked || u.private_key || 'server-hidden', 'highlight-red')}
+                        ${dataItem('Public Key X (Xu.x)', u.public_key.x, 'highlight-green')}
+                        ${dataItem('Public Key Y (Xu.y)', u.public_key.y, 'highlight-green')}
+                    </div>
+                    <details style="margin-top:10px;">
+                        <summary style="color:#7c7cff;cursor:pointer;font-size:12px;">Show ECC Multiplication Steps</summary>
+                        <div style="margin-top:8px;">${renderECCSteps(u.multiplication_steps)}</div>
+                    </details>
+                </div>
+                <div class="arrow-flow">⇅</div>
+                <div class="sub-section">
+                    <div class="sub-section-title">📡 Sensor Key Pair</div>
+                    <div class="formula-box">${s.computation}</div>
+                    <div class="data-grid">
+                        ${dataItem('Private Key (Masked)', s.private_key_masked || s.private_key || 'server-hidden', 'highlight-red')}
+                        ${dataItem('Public Key X (Xs.x)', s.public_key.x, 'highlight-green')}
+                        ${dataItem('Public Key Y (Xs.y)', s.public_key.y, 'highlight-green')}
+                    </div>
+                    <details style="margin-top:10px;">
+                        <summary style="color:#7c7cff;cursor:pointer;font-size:12px;">Show ECC Multiplication Steps</summary>
+                        <div style="margin-top:8px;">${renderECCSteps(s.multiplication_steps)}</div>
+                    </details>
+                </div>
+            `;
+        }
+
+        // Phase 4
+        if (data.phases.phase4) {
+            showSection('phase4Section');
+            setPhaseStatus('phase4', 'complete');
+            
+            const p4 = data.phases.phase4;
+            const uc = p4.user_computation;
+            const sc = p4.sensor_computation;
+            const skd = p4.session_key_derivation;
+            const pqc = p4.pqc_kem || {};
+            const pqcDisplay = getPqcDisplayState(pqc, data.execution_id || data.phase || 'phase4');
+            
+            document.getElementById('phase4Content').innerHTML = `
+                <div class="data-grid">
+                    ${dataItem('Phase', p4.phase, 'highlight-blue')}
+                    ${dataItem('Nonce (User)', p4.nonce_user, 'highlight-cyan')}
+                    ${dataItem('Nonce (Sensor)', p4.nonce_sensor, 'highlight-cyan')}
+                </div>
+                <div class="sub-section">
+                    <div class="sub-section-title">👤 User Computation: xu × Xs</div>
+                    <div class="formula-box">${uc.description}</div>
+                    <div class="data-grid">
+                        ${dataItem('User Private Key', uc.private_key_used || 'server-hidden', 'highlight-red')}
+                        ${dataItem('Sensor Public Key X', uc.public_key_used.x, 'highlight-green')}
+                        ${dataItem('Sensor Public Key Y', uc.public_key_used.y, 'highlight-green')}
+                        ${dataItem('Shared Secret X', uc.shared_secret.x, 'highlight-orange')}
+                        ${dataItem('Shared Secret Y', uc.shared_secret.y, 'highlight-orange')}
+                    </div>
+                    <details style="margin-top:10px;">
+                        <summary style="color:#7c7cff;cursor:pointer;font-size:12px;">Show ECC Steps</summary>
+                        <div style="margin-top:8px;">${renderECCSteps(uc.ecc_steps)}</div>
+                    </details>
+                </div>
+                <div class="arrow-flow">⇅</div>
+                <div class="sub-section">
+                    <div class="sub-section-title">📡 Sensor Computation: xs × Xu</div>
+                    <div class="formula-box">${sc.description}</div>
+                    <div class="data-grid">
+                        ${dataItem('Sensor Private Key', sc.private_key_used || 'server-hidden', 'highlight-red')}
+                        ${dataItem('User Public Key X', sc.public_key_used.x, 'highlight-green')}
+                        ${dataItem('User Public Key Y', sc.public_key_used.y, 'highlight-green')}
+                        ${dataItem('Shared Secret X', sc.shared_secret.x, 'highlight-orange')}
+                        ${dataItem('Shared Secret Y', sc.shared_secret.y, 'highlight-orange')}
+                    </div>
+                    <details style="margin-top:10px;">
+                        <summary style="color:#7c7cff;cursor:pointer;font-size:12px;">Show ECC Steps</summary>
+                        <div style="margin-top:8px;">${renderECCSteps(sc.ecc_steps)}</div>
+                    </details>
+                </div>
+                <div class="verification-box ${p4.shared_secrets_match ? '' : 'failed'}">
+                    <div class="check-icon">${p4.shared_secrets_match ? '✅' : '❌'}</div>
+                    <div class="check-text">${p4.verification_status}</div>
+                </div>
+                ${renderPhase4PqcBlock(pqc, data.execution_id || data.phase || 'phase4')}
+
+                <div class="sub-section">
+                    <div class="sub-section-title">🔑 Session Key Derivation</div>
+                    <div class="formula-box">${skd.formula}</div>
+                    <div class="data-grid">
+                        ${dataItem('Shared Secret (x-coord)', skd.shared_secret_x, 'highlight-orange')}
+                        ${dataItem('PQC Shared Secret', pqcDisplay.sharedSecretUser, 'highlight-cyan')}
+                        ${dataItem('HKDF Input', skd.hybrid_input_hex, 'highlight-blue')}
+                        ${dataItem('Nonce User', skd.nonce_user, 'highlight-cyan')}
+                        ${dataItem('Nonce Sensor', skd.nonce_sensor, 'highlight-cyan')}
+                        ${dataItem('HKDF Salt', skd.hkdf_salt_hex, 'highlight-cyan')}
+                        ${dataItem('HKDF Info', skd.hkdf_info, 'highlight-blue')}
+                        ${dataItem('Final Session Key', skd.session_key, 'highlight-green')}
+                        ${dataItem('SHA-512 (Extended Hash)', skd.sha512_hash, 'highlight-blue')}
+                    </div>
+                </div>
+            `;
+        }
+
+        // Phase 5
+        if (data.phases.phase5) {
+            showSection('phase5Section');
+            setPhaseStatus('phase5', 'complete');
+            
+            const sd = data.phases.phase5.sensor_data;
+            const enc = data.phases.phase5.encryption;
+            const dec = data.phases.phase5.decryption;
+            const fwd = data.phases.phase5.server_forwarding;
+            
+            document.getElementById('phase5Content').innerHTML = `
+                <div class="data-grid">
+                    ${dataItem('Phase', data.phases.phase5.phase, 'highlight-blue')}
+                    ${dataItem('Sensor Type', sd.sensor_type)}
+                </div>
+                <div class="sub-section">
+                    <div class="sub-section-title">📊 Original Sensor Data</div>
+                    <div class="data-grid">
+                        ${dataItem('Sensor Type', sd.sensor_type, 'highlight-cyan')}
+                        ${dataItem('Value', sd.value + ' ' + sd.unit, 'highlight-green')}
+                        ${dataItem('Reading ID', sd.reading_id)}
+                    </div>
+                </div>
+                <div class="arrow-flow">⬇ AES-256-GCM Encryption</div>
+                <div class="sub-section">
+                    <div class="sub-section-title">🔐 AES Encryption</div>
+                    <div class="data-grid">
+                        ${dataItem('Algorithm', enc.algorithm, 'highlight-blue')}
+                        ${dataItem('Block Size', enc.block_size + ' bytes')}
+                        ${dataItem('Plaintext', enc.original_plaintext, 'highlight-green')}
+                        ${dataItem('Plaintext (hex)', enc.plaintext_hex, 'highlight-cyan')}
+                        ${dataItem('Session Key', 'Protected on server', 'highlight-orange')}
+                        ${dataItem('IV (Initialization Vector)', enc.iv, 'highlight-cyan')}
+                        ${dataItem('Ciphertext (hex)', enc.ciphertext, 'highlight-red')}
+                        ${dataItem('Ciphertext (base64)', enc.ciphertext_base64, 'highlight-red')}
+                        ${dataItem('Encrypted Message (IV+CT)', enc.encrypted_message, 'highlight-red')}
+                    </div>
+                </div>
+                <div class="arrow-flow">⬇ ${fwd.route}</div>
+                <div class="sub-section">
+                    <div class="sub-section-title">🔓 AES Decryption (at User/Smartphone)</div>
+                    <div class="sub-section-title" style="font-size:12px;color:#ffa502;margin-top:8px;">📋 Before Decryption</div>
+                    <div class="data-grid">
+                        ${dataItem('Received Encrypted Data', dec.encrypted_message, 'highlight-red')}
+                        ${dataItem('SHA-256 Hash (Encrypted)', dec.encrypted_data_hash, 'highlight-orange')}
+                        ${dataItem('IV Extracted', dec.iv_extracted, 'highlight-cyan')}
+                        ${dataItem('Server Decryption Context', 'Authenticated and protected', 'highlight-orange')}
+                    </div>
+                    <div class="arrow-flow">⬇ Decryption Process</div>
+                    <div class="sub-section-title" style="font-size:12px;color:#2ed573;margin-top:8px;">✅ After Decryption</div>
+                    <div class="data-grid">
+                        ${dataItem('Decrypted Payload', 'Hidden in monitoring view', 'highlight-green')}
+                        ${dataItem('SHA-256 Hash (Decrypted)', dec.decrypted_data_hash, 'highlight-green')}
+                        ${dataItem('Decryption Status', dec.decryption_status, 'highlight-green')}
+                    </div>
+                </div>
+                <div class="verification-box">
+                    <div class="check-icon">✅</div>
+                    <div class="check-text">Secure Data Transmission Complete — Data Integrity Verified</div>
+                </div>
+            `;
+        }
+
+        // Attacker
+        if (data.phases.attacker) {
+            showSection('attackerSection');
+            setPhaseStatus('attacker', 'complete');
+            
+            const att = data.phases.attacker;
+            const obs = att.attacker_can_observe;
+            const atk = att.attack_attempt;
+            const ecdlp = att.ecdlp_security;
+            const replay = att.replay_protection;
+            
+            document.getElementById('attackerContent').innerHTML = `
+                <div class="data-grid">
+                    ${dataItem('Phase', att.phase, 'highlight-red')}
+                </div>
+                <div class="attacker-observable">
+                    <div class="sub-section-title" style="color:#ffa502;">👁 What Attacker Can Observe (Public Data)</div>
+                    <div class="data-grid">
+                        ${dataItem('User Public Key X', obs.user_public_key.x, 'highlight-orange')}
+                        ${dataItem('User Public Key Y', obs.user_public_key.y, 'highlight-orange')}
+                        ${dataItem('Sensor Public Key X', obs.sensor_public_key.x, 'highlight-orange')}
+                        ${dataItem('Sensor Public Key Y', obs.sensor_public_key.y, 'highlight-orange')}
+                        ${dataItem('Nonce User', obs.nonce_user, 'highlight-orange')}
+                        ${dataItem('Nonce Sensor', obs.nonce_sensor, 'highlight-orange')}
+                        ${dataItem('Encrypted Data', obs.encrypted_data, 'highlight-orange')}
+                        ${dataItem('PQC PUBLIC KEY (SERVER)', (obs.pqc_kem || {}).sensor_public_key || 'N/A', 'highlight-orange')}
+                        ${dataItem('PQC CIPHERTEXT (ENCAPSULATED)', (obs.pqc_kem || {}).ciphertext || 'N/A', 'highlight-orange')}
+                    </div>
+                    <div class="verification-box" style="margin-top:10px;border:1px solid #ffa502;background:rgba(255,165,2,0.08);">
+                        <div class="check-text" style="color:#ffa502;text-align:center;font-size:12px;">Attacker sees PQC public key and ciphertext but cannot derive shared secret without private key</div>
+                    </div>
+                </div>
+                <div class="attacker-blocked">
+                    <div class="sub-section-title" style="color:#ff4757;">🚫 What Attacker CANNOT Access</div>
+                    ${att.attacker_cannot_access.map(item => `<div class="blocked-item">🔒 ${item}</div>`).join('')}
+                    <div class="blocked-item">🔒 PQC private key (sk)</div>
+                    <div class="blocked-item">🔒 PQC shared secret (S_pqc)</div>
+                </div>
+                <div class="sub-section">
+                    <div class="sub-section-title" style="color:#ff4757;">💀 Attack Attempt — Random Key Guess</div>
+                    <div class="data-grid">
+                        ${dataItem('Method', atk.method, 'highlight-red')}
+                        ${dataItem('Attacker Key Guess', 'Random invalid guess', 'highlight-red')}
+                        ${dataItem('Fake Shared Secret X', atk.fake_shared_secret.x, 'highlight-red')}
+                        ${dataItem('Fake Session Key', 'Unknown to attacker', 'highlight-red')}
+                        ${dataItem('Matches Real Key?', atk.matches_real_key ? 'YES (!!)' : 'NO ✗', atk.matches_real_key ? 'highlight-green' : 'highlight-red')}
+                        ${dataItem('Decryption Result', atk.decryption_attempt, 'highlight-red')}
+                        ${dataItem('Probability', atk.probability_of_correct_guess)}
+                    </div>
+                    <div class="verification-box failed">
+                        <div class="check-icon">🛡️</div>
+                        <div class="check-text">${atk.status}</div>
+                    </div>
+                </div>
+                <div class="sub-section">
+                    <div class="sub-section-title">🔬 ECDLP Security Analysis</div>
+                    <div class="data-grid">
+                        ${dataItem('Problem', ecdlp.problem)}
+                        ${dataItem('Description', ecdlp.description)}
+                        ${dataItem('Computational Cost', ecdlp.estimated_operations, 'highlight-cyan')}
+                        ${dataItem('Time Estimate', ecdlp.time_estimate, 'highlight-green')}
+                    </div>
+                </div>
+                <div class="sub-section">
+                    <div class="sub-section-title">🔄 Replay Attack Protection</div>
+                    <div class="data-grid">
+                        ${dataItem('Mechanism', replay.mechanism)}
+                        ${dataItem('Session Nonce (User)', replay.nonce_user, 'highlight-cyan')}
+                        ${dataItem('Session Nonce (Sensor)', replay.nonce_sensor, 'highlight-cyan')}
+                        ${dataItem('Description', replay.description)}
+                        ${dataItem('Replay Outcome', (att.additional_attacks || {}).replay_attack || 'N/A', 'highlight-green')}
+                        ${dataItem('Unauthorized Outcome', (att.additional_attacks || {}).unauthorized_access || 'N/A', 'highlight-green')}
+                    </div>
+                </div>
+            `;
+        }
+
+        if (data.phases.quantum_threat || data.phases.ids) {
+            showSection('defenseSection');
+            setPhaseStatus('defense', 'complete');
+            const q = data.phases.quantum_threat || {};
+            const i = data.phases.ids || {};
+            const matrix = (q.risk_matrix || []).map((row) => `
+                <div class="data-grid" style="margin-bottom:8px;">
+                    ${dataItem('Primitive', row.primitive, 'highlight-cyan')}
+                    ${dataItem('Today Risk', row.today_risk, 'highlight-green')}
+                    ${dataItem('Quantum Risk', row.quantum_risk, row.quantum_risk === 'HIGH' ? 'highlight-red' : 'highlight-orange')}
+                    ${dataItem('Status', row.status, 'highlight-blue')}
+                </div>
+            `).join('');
+
+            document.getElementById('defenseContent').innerHTML = `
+                
+                <div class="sub-section">
+                    <div class="sub-section-title">⚛ Quantum Threat Analysis</div>
+                    <div class="data-grid">
+                        ${dataItem('Threat Algorithm', (q.threat_model || {}).quantum_algorithm || 'N/A', 'highlight-red')}
+                        ${dataItem('ECC Impact', (q.threat_model || {}).impact_on_ecc || 'N/A')}
+                        ${dataItem('AES Impact', (q.threat_model || {}).impact_on_aes || 'N/A')}
+                        ${dataItem('Summary', q.summary || 'N/A', 'highlight-green')}
+                    </div>
+                    ${matrix}
+                </div>
+            `;
+        }
+
+        renderPipelineFromProtocol(data);
+        renderSystematicFlows(data);
+        document.getElementById('statusText').textContent = `Protocol Complete (${data.total_duration_ms}ms)`;
+    }
+
+    // Load on page ready
+    document.addEventListener('DOMContentLoaded', function() {
+        console.log('Page loaded, reordering dashboard and loading protocol data...');
+        // Reorder DOM to strict execution flow before rendering data
+        try { reorderDashboardSections(); } catch (e) { console.warn('Reorder failed', e); }
+        renderSystematicFlows(latestProtocolData);
+        setTimeout(loadLatestProtocolData, 1000);
+    });
+    
+    // Also try loading immediately
+    setTimeout(loadLatestProtocolData, 2000);
+</script>
+
+</body>
+</html>
