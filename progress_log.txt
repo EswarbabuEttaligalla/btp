@@ -1,3 +1,4 @@
 Update 1 - feat: initialize project structure
 Update 1 - feat: initialize project structure
 Update 2 - feat: set up flask routes and health check
+Update 3 - feat: add flask session authentication
