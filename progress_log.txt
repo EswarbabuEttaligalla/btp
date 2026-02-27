@@ -3,3 +3,4 @@ Update 1 - feat: initialize project structure
 Update 2 - feat: set up flask routes and health check
 Update 3 - feat: add flask session authentication
 Update 4 - feat: add iot healthcare sensor simulator
+Update 5 - feat: integrate live sensor data on dashboard
