@@ -8,3 +8,4 @@ Update 6 - feat: add sha256 hashing utilities
 Update 7 - feat: implement ecc key pair generation
 Update 8 - feat: add ecc mutual authentication flow
 Update 9 - feat: generate session keys via ecc exchange
+Update 10 - feat: integrate aes encryption and decryption
