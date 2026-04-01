@@ -11,3 +11,4 @@ Update 9 - feat: generate session keys via ecc exchange
 Update 10 - feat: integrate aes encryption and decryption
 Update 11 - feat: complete secure communication workflow
 Update 12 - feat: add replay and mitm attacker simulation
+Update 13 - feat: implement esl attack simulation analysis
