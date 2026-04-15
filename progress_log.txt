@@ -14,3 +14,4 @@ Update 12 - feat: add replay and mitm attacker simulation
 Update 13 - feat: implement esl attack simulation analysis
 Update 14 - feat: improve responsive dashboard and indicators
 Update 15 - feat: add sqlite logging for events and sensors
+Update 16 - feat: add anomaly detection with scikit-learn
