@@ -18,3 +18,4 @@ Update 16 - feat: add anomaly detection with scikit-learn
 Update 17 - feat: visualize anomaly alerts on dashboard
 Update 18 - fix: refactor and optimize backend apis
 Update 19 - docs: add architecture and security flow diagrams
+Update 20 - chore: final testing cleanup and deployment prep
